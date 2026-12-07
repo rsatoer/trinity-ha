@@ -29,7 +29,11 @@ def paginanamen(paginas: list[dict]) -> dict[str, str]:
 
 
 class HuidigePagina(TrinityEntity, SelectEntity):
-    """Lezen welke pagina in beeld is, en een andere pagina kiezen."""
+    """Lezen welke pagina in beeld is, en een andere pagina kiezen. Alleen bij een wandpaneel."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_paneel()
 
     def _namen(self) -> dict[str, str]:
         return paginanamen(self.staat("paginas") or [])

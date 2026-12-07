@@ -54,6 +54,10 @@ Een momentopname vraagt de integratie aan de tablet; die zet de camera daarvoor 
 
 Live beeld komt van de stream van de tablet. Zet die aan in Trinity › Instellingen › Geavanceerd › Camerastream. Daar staat ook het adres met wachtwoord, en een voorbeeld voor Frigate. Zet poort 8554 nooit open naar internet.
 
+## Rollen
+
+De tablet (of telefoon) heeft in Trinity een rol. Alleen een **wandpaneel** wordt vanuit HA bediend op scherm en pagina's. Bij **Achtergrond** (bijvoorbeeld een oude telefoon als camera) en **Smartspeaker** laat Trinity het scherm met rust; de entities Scherm, Wekken bij beweging, Helderheid en Pagina zijn dan niet beschikbaar. Camera, beweging, stream, batterij en de update-entity werken gewoon.
+
 ## Updates van de app
 
 De Trinity-app staat in een privé-repo. Om nieuwe versies op te halen heeft Home Assistant een GitHub-token nodig:
