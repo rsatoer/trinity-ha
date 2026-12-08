@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import secrets
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry
@@ -17,6 +18,17 @@ from .const import DOMAIN, SIGNAAL_TABLET
 
 if TYPE_CHECKING:
     from .releases import Releases
+
+
+def stream_url(stream: dict[str, Any]) -> str | None:
+    """rtsp://gebruiker:wachtwoord@adres:poort/pad, of None als de stream uit staat."""
+    if not stream.get("aan") or not stream.get("adres"):
+        return None
+    gebruiker = quote(str(stream.get("gebruiker", "trinity")), safe="")
+    wachtwoord = quote(str(stream.get("wachtwoord", "")), safe="")
+    poort = stream.get("poort", 8554)
+    pad = str(stream.get("pad", "trinity")).lstrip("/")
+    return f"rtsp://{gebruiker}:{wachtwoord}@{stream['adres']}:{poort}/{pad}"
 
 
 @dataclass
@@ -37,6 +49,10 @@ class Tablet:
     fotos: dict[str, asyncio.Future[bytes | None]] = field(default_factory=dict)
     laatste_foto: bytes | None = None
     laatste_foto_tijd: float = 0.0
+    # Frigate: één wijziging tegelijk, de laatste fout en de streammaat die al in het logboek staat.
+    frigate_slot: asyncio.Lock = field(default_factory=asyncio.Lock)
+    frigate_fout: str | None = None
+    frigate_gemeld: str | None = None
 
     @property
     def verbonden(self) -> bool:

@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
+from functools import partial
 import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
-from . import diensten, websocket
-from .const import CONF_GITHUB_TOKEN, CONF_NAAM, CONF_TABLET_ID, DOMAIN, SIGNAAL_RELEASES, SOORT, SOORT_TABLET
+from . import diensten, frigate, websocket
+from .const import (
+    CONF_FRIGATE,
+    CONF_GITHUB_TOKEN,
+    CONF_NAAM,
+    CONF_TABLET_ID,
+    DOMAIN,
+    SIGNAAL_RELEASES,
+    SIGNAAL_TABLET,
+    SOORT,
+    SOORT_TABLET,
+)
 from .releases import ApkView, Releases
 from .tablets import Tablet, Tablets
 
@@ -56,6 +67,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrinityConfigEntry) -> b
         tablet.stuur("gekoppeld")
         _LOGGER.info("Tablet %s gekoppeld", tablet.naam)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Staat de tablet in Frigate, dan houdt Trinity adres en wachtwoord daar bij.
+    entry.async_on_unload(
+        async_dispatcher_connect(
+            hass, SIGNAAL_TABLET.format(tablet.tablet_id), partial(frigate.volg, hass, entry, tablet)
+        )
+    )
     return True
 
 
@@ -88,11 +105,16 @@ async def _opties_gewijzigd(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Een tablet ontkoppeld: hij krijgt een nieuwe code en verschijnt weer bij Ontdekt."""
+    """Een tablet ontkoppeld: weg uit Frigate, een nieuwe code, en weer zichtbaar bij Ontdekt."""
     if entry.data.get(SOORT) != SOORT_TABLET:
         return
     tablets: Tablets | None = hass.data.get(DOMAIN)
     tablet = tablets.get(entry.data[CONF_TABLET_ID]) if tablets else None
+    if entry.options.get(CONF_FRIGATE):
+        try:
+            await frigate.async_verwijderen(hass, entry, tablet, ontkoppeld=True)
+        except frigate.FrigateFout as err:
+            _LOGGER.warning("Camera %s uit Frigate halen mislukt: %s", entry.options[CONF_FRIGATE], err)
     if tablet is None:
         return
     tablet.maak_code()

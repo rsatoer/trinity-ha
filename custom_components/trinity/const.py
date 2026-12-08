@@ -26,3 +26,10 @@ APP_REPO = "rsatoer/trinity-app"
 APK_PAD = "/api/trinity/apk"
 
 ROLLEN = ["kiosk", "achtergrond", "smartspeaker"]
+
+# Frigate: het adres (optie van de hub; leeg = dat van de Frigate-integratie) en per tablet in de opties
+# de cameranaam in Frigate, een vingerafdruk van de streambron en de detectiemaat die Trinity instelde.
+CONF_FRIGATE_URL = "frigate_url"
+CONF_FRIGATE = "frigate"
+CONF_FRIGATE_BRON = "frigate_bron"
+CONF_FRIGATE_MAAT = "frigate_maat"

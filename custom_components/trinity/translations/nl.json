@@ -33,6 +33,9 @@
       },
       "wekken": {
         "name": "Wekken bij beweging"
+      },
+      "frigate": {
+        "name": "Frigate"
       }
     },
     "number": {
@@ -145,22 +148,33 @@
     },
     "geen_update": {
       "message": "Er is geen nieuwe versie bekend. Staat er een GitHub-token bij de opties van Trinity?"
+    },
+    "frigate_niet_gevonden": {
+      "message": "Frigate is niet gevonden. Voeg de Frigate-integratie toe, of vul het adres van Frigate in bij de opties van Trinity."
+    },
+    "stream_uit": {
+      "message": "De stream van {naam} staat uit of de tablet is niet verbonden. Zet in de Trinity-app eerst Camera en Stream aan."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Updates van de app",
+        "title": "Opties",
         "description": "Met een GitHub-token kan Home Assistant nieuwe versies van de Trinity-app ophalen en op de tablets installeren. Maak op github.com een fine-grained token (Settings › Developer settings › Personal access tokens) met alleen de repo {repo} en de rechten Contents: Read-only. Laat het veld leeg om updates via Home Assistant uit te zetten.",
         "data": {
-          "github_token": "GitHub-token"
+          "github_token": "GitHub-token",
+          "frigate_url": "Adres van Frigate"
+        },
+        "data_description": {
+          "frigate_url": "Alleen nodig zonder de Frigate-integratie, of voor een ander adres. Bijvoorbeeld http://ccab4aaf-frigate:5000 voor de Frigate-add-on. Leeg: het adres van de Frigate-integratie."
         }
       }
     },
     "error": {
       "invalid_auth": "GitHub kent dit token niet. Is het verlopen of verkeerd overgenomen?",
       "geen_toegang": "Dit token kan niet bij {repo}. Geef het toegang tot die repo met Contents: Read-only.",
-      "cannot_connect": "GitHub is niet bereikbaar. Probeer het later opnieuw."
+      "cannot_connect": "GitHub is niet bereikbaar. Probeer het later opnieuw.",
+      "frigate_onbereikbaar": "Frigate antwoordt niet op dit adres. Controleer adres en poort (5000 vraagt geen aanmelding)."
     }
   }
 }
