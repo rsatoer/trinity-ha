@@ -166,7 +166,7 @@
           "frigate_url": "Frigate address"
         },
         "data_description": {
-          "frigate_url": "Only needed without the Frigate integration, or to use another address. Example: http://ccab4aaf-frigate:5000 for the Frigate add-on. Empty: the address of the Frigate integration."
+          "frigate_url": "Only needed without the Frigate integration, or to use another address. The host name of the add-on is enough, for example ccab4aaf-frigate-fa (Settings › Add-ons › Frigate › Info, at Hostname); Trinity adds http:// and port 5000. Empty: the address of the Frigate integration."
         }
       }
     },

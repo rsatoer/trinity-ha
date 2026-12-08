@@ -166,7 +166,7 @@
           "frigate_url": "Adres van Frigate"
         },
         "data_description": {
-          "frigate_url": "Alleen nodig zonder de Frigate-integratie, of voor een ander adres. Bijvoorbeeld http://ccab4aaf-frigate:5000 voor de Frigate-add-on. Leeg: het adres van de Frigate-integratie."
+          "frigate_url": "Alleen nodig zonder de Frigate-integratie, of voor een ander adres. De hostnaam van de add-on is genoeg, bijvoorbeeld ccab4aaf-frigate-fa (Instellingen › Add-ons › Frigate › Info, bij Hostname); Trinity zet er http:// en poort 5000 bij. Leeg: het adres van de Frigate-integratie."
         }
       }
     },

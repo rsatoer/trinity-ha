@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import re
 from typing import Any
 
@@ -26,9 +27,11 @@ from .const import (
     SOORT_HUB,
     SOORT_TABLET,
 )
-from .frigate import FrigateAdres, FrigateApi, FrigateFout
+from .frigate import FrigateAdres, FrigateApi, FrigateFout, maak_url
 from .releases import controleer_token
 from .tablets import Tablets
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class TrinityConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -101,15 +104,23 @@ class TrinityOpties(OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             token = str(user_input.get(CONF_GITHUB_TOKEN) or "").strip()
-            frigate = str(user_input.get(CONF_FRIGATE_URL) or "").strip().rstrip("/")
+            frigate = maak_url(str(user_input.get(CONF_FRIGATE_URL) or ""))
             if token:
-                fout = await controleer_token(self.hass, token)
+                try:
+                    fout = await controleer_token(self.hass, token)
+                except Exception:  # noqa: BLE001 - een melding in het formulier, nooit "Unknown error"
+                    _LOGGER.exception("GitHub-token controleren mislukt")
+                    fout = "cannot_connect"
                 if fout:
                     errors["base"] = fout
             if frigate:
                 try:
                     await FrigateApi(self.hass, FrigateAdres(url=frigate)).vraag("GET", "version")
-                except FrigateFout:
+                except FrigateFout as err:
+                    _LOGGER.info("Frigate op %s: %s", frigate, err)
+                    errors[CONF_FRIGATE_URL] = "frigate_onbereikbaar"
+                except Exception:  # noqa: BLE001
+                    _LOGGER.exception("Frigate op %s controleren mislukt", frigate)
                     errors[CONF_FRIGATE_URL] = "frigate_onbereikbaar"
             if not errors:
                 # Leeg laten haalt een waarde weg: geen updates via HA, of het adres van de Frigate-integratie.

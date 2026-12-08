@@ -22,6 +22,7 @@ import re
 from typing import Any
 
 import aiohttp
+from yarl import URL
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
@@ -55,11 +56,27 @@ class FrigateAdres:
     ssl: bool = True
 
 
+def maak_url(tekst: str) -> str:
+    """Ook alleen een hostnaam mag: ``ccab4aaf-frigate-fa`` wordt ``http://ccab4aaf-frigate-fa:5000``."""
+    tekst = tekst.strip().rstrip("/")
+    if not tekst:
+        return ""
+    if "://" not in tekst:
+        tekst = f"http://{tekst}"
+    try:
+        url = URL(tekst)
+    except ValueError:
+        return tekst
+    if url.scheme == "http" and url.explicit_port is None and url.host:
+        url = url.with_port(5000)
+    return str(url).rstrip("/")
+
+
 def zoek_adres(hass: HomeAssistant) -> FrigateAdres | None:
     """Het adres uit de opties van Trinity, anders dat van de Frigate-integratie."""
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.data.get(SOORT) == SOORT_HUB and entry.options.get(CONF_FRIGATE_URL):
-            return FrigateAdres(url=str(entry.options[CONF_FRIGATE_URL]))
+            return FrigateAdres(url=maak_url(str(entry.options[CONF_FRIGATE_URL])))
     for entry in hass.config_entries.async_entries(FRIGATE_DOMEIN):
         url = entry.data.get("url")
         if url:
@@ -74,9 +91,29 @@ def zoek_adres(hass: HomeAssistant) -> FrigateAdres | None:
 
 
 def camera_naam(tablet: Tablet) -> str:
-    """Een naam die Frigate accepteert: letters, cijfers en _ (bijvoorbeeld trinity_woonkamer)."""
-    slak = re.sub(r"[^a-z0-9]+", "_", tablet.naam.lower()).strip("_")
-    return f"trinity_{slak or tablet.tablet_id[:8].lower()}"
+    """Een naam die Frigate accepteert: letters, cijfers en _ (Woonkamer → trinity_woonkamer).
+
+    Begint de naam van de tablet al met Trinity, dan niet nog eens (Trinity_wand → trinity_wand).
+    """
+    slak = re.sub(r"[^a-z0-9]+", "_", tablet.naam.lower()).strip("_") or tablet.tablet_id[:8].lower()
+    if slak == "trinity" or slak.startswith("trinity_"):
+        return slak
+    return f"trinity_{slak}"
+
+
+def is_van_trinity(naam: str, camera: dict[str, Any]) -> bool:
+    """Leest deze camera in Frigate de restream die Trinity voor hem maakte?"""
+    invoer = ((camera.get("ffmpeg") or {}).get("inputs")) or []
+    return any(isinstance(i, dict) and i.get("path") == RESTREAM.format(naam) for i in invoer)
+
+
+def vrije_naam(naam: str, bestaand: dict[str, Any]) -> str:
+    """Een naam die nog vrij is, of al van Trinity is; nooit een camera die iemand zelf toevoegde."""
+    kandidaat, n = naam, 2
+    while kandidaat in bestaand and not is_van_trinity(kandidaat, bestaand[kandidaat] or {}):
+        kandidaat = f"{naam}_{n}"
+        n += 1
+    return kandidaat
 
 
 def detectiemaat(breedte: int, hoogte: int) -> tuple[int, int]:
@@ -213,14 +250,14 @@ async def async_toevoegen(hass: HomeAssistant, entry: ConfigEntry, tablet: Table
             translation_domain=DOMAIN, translation_key="stream_uit", translation_placeholders={"naam": tablet.naam}
         )
     api = _api(hass)
-    naam = entry.options.get(CONF_FRIGATE) or camera_naam(tablet)
     async with tablet.frigate_slot:
         tablet.frigate_fout = None
         try:
+            bestaand = (await api.config()).get("cameras") or {}
+            naam = entry.options.get(CONF_FRIGATE) or vrije_naam(camera_naam(tablet), bestaand)
             # Eerst go2rtc: dan kan Frigate de stream meteen lezen en meten.
             await api.go2rtc(naam, url)
             await api.zet({"go2rtc": {"streams": {naam: [url]}}})
-            bestaand = (await api.config()).get("cameras") or {}
             maat: tuple[int, int] | None = None
             if naam not in bestaand:
                 gemeten = await api.maat(RESTREAM.format(naam)) or streammaat(tablet)

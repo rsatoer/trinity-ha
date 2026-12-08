@@ -33,3 +33,5 @@ CONF_FRIGATE_URL = "frigate_url"
 CONF_FRIGATE = "frigate"
 CONF_FRIGATE_BRON = "frigate_bron"
 CONF_FRIGATE_MAAT = "frigate_maat"
+# Het adres van Frigate kan veranderd zijn: de Frigate-schakelaars kijken opnieuw of ze beschikbaar zijn.
+SIGNAAL_FRIGATE = f"{DOMAIN}_frigate"
