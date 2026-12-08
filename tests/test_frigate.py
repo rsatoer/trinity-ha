@@ -12,7 +12,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.trinity.frigate import detectiemaat, vingerafdruk
+from custom_components.trinity.frigate import camera_naam, detectiemaat, maak_url, vingerafdruk, vrije_naam
+from custom_components.trinity.tablets import Tablet
 
 FRIGATE = "http://frigate.test:5000/api"
 NAAM = "trinity_wandpaneel"
@@ -50,6 +51,21 @@ def _aanroepen(aioclient_mock, methode: str, pad: str) -> list[tuple]:
     return [
         c for c in aioclient_mock.mock_calls if c[0].upper() == methode and str(c[1]).split("?")[0] == f"{FRIGATE}/{pad}"
     ]
+
+
+def test_adres_en_naam() -> None:
+    assert maak_url("ccab4aaf-frigate-fa") == "http://ccab4aaf-frigate-fa:5000"
+    assert maak_url(" http://192.168.1.10:5000/ ") == "http://192.168.1.10:5000"
+    assert maak_url("https://frigate.thuis") == "https://frigate.thuis"
+    assert maak_url("") == ""
+    assert camera_naam(Tablet(tablet_id="abc", naam="Woonkamer")) == "trinity_woonkamer"
+    assert camera_naam(Tablet(tablet_id="abc", naam="Trinity_wand")) == "trinity_wand"
+    assert camera_naam(Tablet(tablet_id="abc", naam="Cat S62 Pro")) == "trinity_cat_s62_pro"
+    # Een camera die iemand zelf in Frigate zette, neemt Trinity nooit over.
+    eigen = {"trinity_wand": {"ffmpeg": {"inputs": [{"path": "rtsp://trinity:*:*@192.168.1.243:8554/trinity"}]}}}
+    assert vrije_naam("trinity_wand", eigen) == "trinity_wand_2"
+    van_trinity = {"trinity_wand": {"ffmpeg": {"inputs": [{"path": "rtsp://127.0.0.1:8554/trinity_wand"}]}}}
+    assert vrije_naam("trinity_wand", van_trinity) == "trinity_wand"
 
 
 def test_detectiemaat() -> None:
@@ -152,7 +168,8 @@ async def test_toevoegen_bijhouden_weghalen(hass: HomeAssistant, hass_ws_client,
     assert hass.states.get(schakelaar).state == "off"
 
     # Weer aan, en dan de tablet ontkoppelen: ook dan gaat hij uit Frigate.
-    _frigate_api(aioclient_mock, {"cameras": {NAAM: {"detect": {"width": 720, "height": 1280}}}, "go2rtc": {}})
+    eigen = {"ffmpeg": {"inputs": [{"path": f"rtsp://127.0.0.1:8554/{NAAM}"}]}, "detect": {"width": 720, "height": 1280}}
+    _frigate_api(aioclient_mock, {"cameras": {NAAM: eigen}, "go2rtc": {}})
     await hass.services.async_call("switch", "turn_on", {"entity_id": schakelaar}, blocking=True)
     # De camera stond er nog: Trinity voegt hem niet opnieuw toe en neemt de maat van Frigate over.
     assert [c[2].get("update_topic") for c in _aanroepen(aioclient_mock, "PUT", "config/set")] == [None]
@@ -201,16 +218,55 @@ async def test_opties_frigate_adres(hass: HomeAssistant, aioclient_mock) -> None
 
     aioclient_mock.get(f"{FRIGATE}/version", status=502)
     result = await hass.config_entries.options.async_init(hub.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"frigate_url": "http://frigate.test:5000/"}
-    )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"frigate_url": "frigate.test"})
     assert result["errors"] == {"frigate_url": "frigate_onbereikbaar"}
 
+    # Een onverwachte fout wordt ook een gewone melding, geen "Unknown error".
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{FRIGATE}/version", exc=ValueError("vreemd"))
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"frigate_url": "frigate.test"})
+    assert result["errors"] == {"frigate_url": "frigate_onbereikbaar"}
+
+    # Alleen de hostnaam is genoeg: Trinity zet er http:// en poort 5000 bij.
     aioclient_mock.clear_requests()
     aioclient_mock.get(f"{FRIGATE}/version", text="0.18.3-a19e23a")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"frigate_url": "http://frigate.test:5000/"}
-    )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"frigate_url": "frigate.test"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert hub.options == {"frigate_url": "http://frigate.test:5000"}
+
+
+async def test_schakelaar_meteen_beschikbaar(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+    """Na het invullen van het adres van Frigate hoeft de schakelaar niet op de tablet te wachten."""
+    client, _ = await _koppel(hass, hass_ws_client)
+    await _staat(client, 2, STAAT)
+    await hass.async_block_till_done()
+    schakelaar = _entity(hass, "switch", "frigate")
+    assert hass.states.get(schakelaar).state == "unavailable"
+
+    aioclient_mock.get(f"{FRIGATE}/version", text="0.18.3")
+    result = await hass.config_entries.options.async_init(_hub_entry(hass).entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"frigate_url": "frigate.test"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert hass.states.get(schakelaar).state == "off"
+
+
+async def test_naam_van_iemand_anders(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+    """Heet een eigen camera in Frigate al zo, dan krijgt de tablet een andere naam."""
+    _frigate_integratie(hass)
+    client, entry = await _koppel(hass, hass_ws_client)
+    await _staat(client, 2, {**STAAT, "stream": STREAM})
+    await hass.async_block_till_done()
+    eigen = {"ffmpeg": {"inputs": [{"path": "rtsp://trinity:*:*@192.168.1.243:8554/trinity"}]}}
+    aioclient_mock.get(f"{FRIGATE}/config", json={"cameras": {NAAM: eigen}})
+    aioclient_mock.put(f"{FRIGATE}/go2rtc/streams/{NAAM}_2", json={"success": True})
+    aioclient_mock.put(f"{FRIGATE}/config/set", json={"success": True})
+    aioclient_mock.get(f"{FRIGATE}/ffprobe", json=[])
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "switch", "frigate")}, blocking=True)
+    assert entry.options["frigate"] == f"{NAAM}_2"
+    onderwerpen = [c[2].get("update_topic") for c in _aanroepen(aioclient_mock, "PUT", "config/set")]
+    assert onderwerpen == [None, f"config/cameras/{NAAM}_2/add"]
+    # Zonder meting geen detectiemaat: dan meet Frigate zelf.
+    camera = _aanroepen(aioclient_mock, "PUT", "config/set")[1][2]["config_data"]["cameras"][f"{NAAM}_2"]
+    assert "detect" not in camera

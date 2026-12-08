@@ -7,10 +7,11 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import TrinityConfigEntry, frigate
-from .const import CONF_FRIGATE, CONF_FRIGATE_MAAT
+from .const import CONF_FRIGATE, CONF_FRIGATE_MAAT, SIGNAAL_FRIGATE
 from .entity import TrinityEntity
 from .tablets import Tablet
 
@@ -72,6 +73,10 @@ class FrigateSchakelaar(TrinityEntity, SwitchEntity):
     def __init__(self, tablet: Tablet, entry: TrinityConfigEntry) -> None:
         super().__init__(tablet, "frigate")
         self._entry = entry
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAAL_FRIGATE, self.async_write_ha_state))
 
     @property
     def available(self) -> bool:

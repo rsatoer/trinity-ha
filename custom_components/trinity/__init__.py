@@ -19,6 +19,7 @@ from .const import (
     CONF_NAAM,
     CONF_TABLET_ID,
     DOMAIN,
+    SIGNAAL_FRIGATE,
     SIGNAAL_RELEASES,
     SIGNAAL_TABLET,
     SOORT,
@@ -57,6 +58,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrinityConfigEntry) -> b
     """Een koppeling laden. De ontvangst (hub) heeft zelf geen apparaten, wel de updates van de app."""
     if entry.data.get(SOORT) != SOORT_TABLET:
         await _start_releases(hass, entry)
+        # Na het opslaan van de opties (adres van Frigate) meteen zichtbaar bij de schakelaars.
+        async_dispatcher_send(hass, SIGNAAL_FRIGATE)
         return True
     tablets: Tablets = hass.data[DOMAIN]
     tablet = tablets.zoek_of_maak(entry.data[CONF_TABLET_ID], entry.data[CONF_NAAM])
