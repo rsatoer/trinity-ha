@@ -340,7 +340,8 @@ def volg(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) -> None:
                 detect,
                 sleutel,
             )
-    elif tablet.frigate_gemeld is not None:
+    elif nu:
+        # Weer dezelfde vorm. Zonder maat (encoder even uit) blijft de melding staan: niet opnieuw loggen.
         tablet.frigate_gemeld = None
 
 

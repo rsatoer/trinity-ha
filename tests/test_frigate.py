@@ -130,6 +130,9 @@ async def test_toevoegen_bijhouden_weghalen(hass: HomeAssistant, hass_ws_client,
         rechtop = {**STREAM, "adres": "192.168.1.51", "kijkers": 1, "breedte": 720, "hoogte": 1280}
         await _staat(client, 5, {**STAAT, "stream": rechtop})
         await _staat(client, 6, {**STAAT, "stream": rechtop})
+        # Encoder even uit (niemand kijkt) en weer aan met dezelfde maat: geen tweede melding.
+        await _staat(client, 7, {**STAAT, "stream": {**STREAM, "adres": "192.168.1.51"}})
+        await _staat(client, 8, {**STAAT, "stream": rechtop})
         await hass.async_block_till_done()
     assert len([r for r in caplog.records if "vervormd" in r.getMessage()]) == 1
     assert aioclient_mock.mock_calls == []
