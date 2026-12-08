@@ -204,6 +204,7 @@ async def test_zonder_frigate_of_stream(hass: HomeAssistant, hass_ws_client, aio
     # Frigate weigert: de melding van Frigate komt terug en staat bij de schakelaar.
     await _staat(client, 4, {**STAAT, "stream": STREAM})
     await hass.async_block_till_done()
+    aioclient_mock.get(f"{FRIGATE}/config", json={"cameras": {}})
     aioclient_mock.put(f"{FRIGATE}/go2rtc/streams/{NAAM}", status=400, json={"success": False, "message": "kapot"})
     with pytest.raises(HomeAssistantError, match="kapot"):
         await hass.services.async_call("switch", "turn_on", {"entity_id": schakelaar}, blocking=True)
