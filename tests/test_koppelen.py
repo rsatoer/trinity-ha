@@ -423,3 +423,22 @@ async def test_update_naar_tablet(
     toestand = hass.states.get(upd)
     assert toestand.state == "off"
     assert toestand.attributes["in_progress"] is False
+
+
+async def test_rol_achtergrond(hass: HomeAssistant, hass_ws_client) -> None:
+    """Achtergrond (bijvoorbeeld een telefoon als camera): geen scherm-, wek-, helderheid- of paginabediening."""
+    client, _ = await _koppel(hass, hass_ws_client)
+    await _staat(client, 2, {**STAAT, "rol": "achtergrond"})
+    await hass.async_block_till_done()
+
+    for domein, sleutel in (("switch", "scherm"), ("switch", "wekken"), ("number", "helderheid"), ("select", "pagina")):
+        assert hass.states.get(_entity(hass, domein, sleutel)).state == "unavailable", sleutel
+    # De camera en de rest blijven.
+    assert hass.states.get(_entity(hass, "camera", "camera")).state == "idle"
+    assert hass.states.get(_entity(hass, "sensor", "rol")).state == "achtergrond"
+    assert hass.states.get(_entity(hass, "binary_sensor", "camerabeweging")).state == "off"
+
+    # Terug naar wandpaneel: weer beschikbaar.
+    await _staat(client, 3, STAAT)
+    await hass.async_block_till_done()
+    assert hass.states.get(_entity(hass, "switch", "scherm")).state == "on"

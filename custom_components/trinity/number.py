@@ -27,6 +27,10 @@ class Helderheid(TrinityEntity, NumberEntity):
     _attr_mode = NumberMode.SLIDER
 
     @property
+    def available(self) -> bool:
+        return super().available and self.is_paneel()
+
+    @property
     def native_value(self) -> float | None:
         return self.staat("helderheid")
 

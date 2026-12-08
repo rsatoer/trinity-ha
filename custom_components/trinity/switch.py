@@ -24,6 +24,11 @@ class SchermSchakelaar(TrinityEntity, SwitchEntity):
     """Aan: scherm aan en Trinity in beeld. Uit: scherm uit (vraagt apparaatbeheer op de tablet)."""
 
     @property
+    def available(self) -> bool:
+        # Alleen een wandpaneel: bij Achtergrond en Smartspeaker is het scherm niet van Trinity.
+        return super().available and self.is_paneel()
+
+    @property
     def is_on(self) -> bool | None:
         return self.staat("scherm")
 
@@ -41,8 +46,8 @@ class WekkenSchakelaar(TrinityEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        # Oudere versies van de app kennen deze schakelaar nog niet.
-        return super().available and "wekken" in self._tablet.staat
+        # Oudere versies van de app kennen deze schakelaar nog niet; buiten een wandpaneel wekt Trinity niet.
+        return super().available and "wekken" in self._tablet.staat and self.is_paneel()
 
     @property
     def is_on(self) -> bool | None:

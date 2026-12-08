@@ -47,6 +47,10 @@ class TrinityEntity(Entity):
     def _bijgewerkt(self) -> None:
         self.async_write_ha_state()
 
+    def is_paneel(self) -> bool:
+        """Wandpaneel: Trinity regelt het scherm en de pagina's. Achtergrond en smartspeaker niet."""
+        return self.staat("rol") in (None, "kiosk")
+
     def staat(self, sleutel: str, standaard: Any = None) -> Any:
         return self._tablet.staat.get(sleutel, standaard)
 
