@@ -16,6 +16,7 @@ from homeassistant.helpers.typing import DiscoveryInfoType
 from .const import (
     APP_REPO,
     CONF_CODE,
+    CONF_FRIGATE_URL,
     CONF_GITHUB_TOKEN,
     CONF_NAAM,
     CONF_TABLET_ID,
@@ -25,6 +26,7 @@ from .const import (
     SOORT_HUB,
     SOORT_TABLET,
 )
+from .frigate import FrigateAdres, FrigateApi, FrigateFout
 from .releases import controleer_token
 from .tablets import Tablets
 
@@ -93,25 +95,39 @@ class TrinityConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class TrinityOpties(OptionsFlow):
-    """Opties van de integratie: het GitHub-token voor updates van de app."""
+    """Opties van de integratie: het GitHub-token voor updates van de app, en eventueel het adres van Frigate."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             token = str(user_input.get(CONF_GITHUB_TOKEN) or "").strip()
+            frigate = str(user_input.get(CONF_FRIGATE_URL) or "").strip().rstrip("/")
             if token:
                 fout = await controleer_token(self.hass, token)
                 if fout:
                     errors["base"] = fout
+            if frigate:
+                try:
+                    await FrigateApi(self.hass, FrigateAdres(url=frigate)).vraag("GET", "version")
+                except FrigateFout:
+                    errors[CONF_FRIGATE_URL] = "frigate_onbereikbaar"
             if not errors:
-                # Leeg laten haalt het token weg: dan geen updates via HA.
-                return self.async_create_entry(data={CONF_GITHUB_TOKEN: token} if token else {})
-        huidig = self.config_entry.options.get(CONF_GITHUB_TOKEN, "")
+                # Leeg laten haalt een waarde weg: geen updates via HA, of het adres van de Frigate-integratie.
+                data = {}
+                if token:
+                    data[CONF_GITHUB_TOKEN] = token
+                if frigate:
+                    data[CONF_FRIGATE_URL] = frigate
+                return self.async_create_entry(data=data)
+        opties = self.config_entry.options
         schema = vol.Schema(
             {
-                vol.Optional(CONF_GITHUB_TOKEN, description={"suggested_value": huidig}): TextSelector(
-                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                )
+                vol.Optional(
+                    CONF_GITHUB_TOKEN, description={"suggested_value": opties.get(CONF_GITHUB_TOKEN, "")}
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+                vol.Optional(
+                    CONF_FRIGATE_URL, description={"suggested_value": opties.get(CONF_FRIGATE_URL, "")}
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
             }
         )
         return self.async_show_form(

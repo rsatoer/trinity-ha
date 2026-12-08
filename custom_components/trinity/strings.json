@@ -33,6 +33,9 @@
       },
       "wekken": {
         "name": "Wake on motion"
+      },
+      "frigate": {
+        "name": "Frigate"
       }
     },
     "number": {
@@ -145,22 +148,33 @@
     },
     "geen_update": {
       "message": "No new version is known. Is there a GitHub token in the Trinity options?"
+    },
+    "frigate_niet_gevonden": {
+      "message": "Frigate was not found. Add the Frigate integration, or enter the address of Frigate in the Trinity options."
+    },
+    "stream_uit": {
+      "message": "The stream of {naam} is off or the tablet is not connected. Turn on Camera and Stream in the Trinity app first."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "App updates",
+        "title": "Options",
         "description": "With a GitHub token, Home Assistant can fetch new versions of the Trinity app and install them on the tablets. Create a fine-grained token on github.com (Settings › Developer settings › Personal access tokens) with only the repository {repo} and the permission Contents: Read-only. Leave the field empty to turn off updates through Home Assistant.",
         "data": {
-          "github_token": "GitHub token"
+          "github_token": "GitHub token",
+          "frigate_url": "Frigate address"
+        },
+        "data_description": {
+          "frigate_url": "Only needed without the Frigate integration, or to use another address. Example: http://ccab4aaf-frigate:5000 for the Frigate add-on. Empty: the address of the Frigate integration."
         }
       }
     },
     "error": {
       "invalid_auth": "GitHub does not recognise this token. Has it expired or was it copied incorrectly?",
       "geen_toegang": "This token cannot access {repo}. Give it access to that repository with Contents: Read-only.",
-      "cannot_connect": "GitHub cannot be reached. Try again later."
+      "cannot_connect": "GitHub cannot be reached. Try again later.",
+      "frigate_onbereikbaar": "Frigate does not answer on this address. Check the address and port (5000 needs no login)."
     }
   }
 }

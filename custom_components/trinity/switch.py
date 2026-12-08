@@ -1,4 +1,4 @@
-"""Scherm aan of uit, en wekken bij beweging."""
+"""Scherm aan of uit, wekken bij beweging, en de camera van de tablet in Frigate."""
 
 from __future__ import annotations
 
@@ -9,15 +9,19 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import TrinityConfigEntry
+from . import TrinityConfigEntry, frigate
+from .const import CONF_FRIGATE, CONF_FRIGATE_MAAT
 from .entity import TrinityEntity
+from .tablets import Tablet
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: TrinityConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     tablet = entry.runtime_data
-    async_add_entities([SchermSchakelaar(tablet, "scherm"), WekkenSchakelaar(tablet, "wekken")])
+    async_add_entities(
+        [SchermSchakelaar(tablet, "scherm"), WekkenSchakelaar(tablet, "wekken"), FrigateSchakelaar(tablet, entry)]
+    )
 
 
 class SchermSchakelaar(TrinityEntity, SwitchEntity):
@@ -58,3 +62,49 @@ class WekkenSchakelaar(TrinityEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.stuur("wekken", aan=False)
+
+
+class FrigateSchakelaar(TrinityEntity, SwitchEntity):
+    """Aan: de camera van de tablet staat in Frigate (via go2rtc). Uit: Trinity haalt hem eruit."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, tablet: Tablet, entry: TrinityConfigEntry) -> None:
+        super().__init__(tablet, "frigate")
+        self._entry = entry
+
+    @property
+    def available(self) -> bool:
+        # Weghalen kan altijd; toevoegen alleen met een verbonden tablet en een Frigate om naartoe te gaan.
+        if self.is_on:
+            return True
+        return super().available and frigate.zoek_adres(self.hass) is not None
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self._entry.options.get(CONF_FRIGATE))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attr: dict[str, Any] = {}
+        if naam := self._entry.options.get(CONF_FRIGATE):
+            attr["camera"] = naam
+        if maat := self._entry.options.get(CONF_FRIGATE_MAAT):
+            attr["detectiemaat"] = maat
+        if nu := frigate.streammaat(self._tablet):
+            attr["streammaat"] = f"{nu[0]}x{nu[1]}"
+        if self._tablet.frigate_fout:
+            attr["fout"] = self._tablet.frigate_fout
+        return attr
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        try:
+            await frigate.async_toevoegen(self.hass, self._entry, self._tablet)
+        finally:
+            self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        try:
+            await frigate.async_verwijderen(self.hass, self._entry, self._tablet)
+        finally:
+            self.async_write_ha_state()

@@ -1,0 +1,353 @@
+"""Tablets als camera in Frigate: toevoegen, bijhouden en weghalen via de API van Frigate.
+
+Zo doet de wizard van Frigate (0.18) het zelf ook, zonder herstart:
+
+- go2rtc in Frigate haalt de stream van de tablet op (één verbinding met de tablet);
+- de camera in Frigate leest die restream op ``rtsp://127.0.0.1:8554/<naam>``;
+- een nieuw adres of wachtwoord van de tablet gaat alleen naar go2rtc: de camera blijft gelijk.
+
+Een andere beeldmaat (staand/liggend, andere kwaliteit) vraagt in Frigate nog een herstart. Dat
+doet Trinity niet: de schakelaar laat de detectiemaat en de streammaat zien, en het logboek meldt
+het verschil.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from dataclasses import dataclass
+import hashlib
+import logging
+import re
+from typing import Any
+
+import aiohttp
+
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .const import CONF_FRIGATE, CONF_FRIGATE_BRON, CONF_FRIGATE_MAAT, CONF_FRIGATE_URL, DOMAIN, SOORT, SOORT_HUB
+from .tablets import Tablet, stream_url
+
+_LOGGER = logging.getLogger(__name__)
+
+FRIGATE_DOMEIN = "frigate"
+RESTREAM = "rtsp://127.0.0.1:8554/{}"
+# Zoals de wizard van Frigate: de korte kant van de detectiemaat hoogstens 720 pixels.
+DETECT_KORT = 720
+WACHT = 30
+
+
+class FrigateFout(HomeAssistantError):
+    """Frigate is niet te vinden of weigert een wijziging."""
+
+
+@dataclass
+class FrigateAdres:
+    """Waar Frigate staat en hoe Trinity zich aanmeldt."""
+
+    url: str
+    gebruiker: str | None = None
+    wachtwoord: str | None = None
+    aanmelden: str = "login"
+    ssl: bool = True
+
+
+def zoek_adres(hass: HomeAssistant) -> FrigateAdres | None:
+    """Het adres uit de opties van Trinity, anders dat van de Frigate-integratie."""
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.data.get(SOORT) == SOORT_HUB and entry.options.get(CONF_FRIGATE_URL):
+            return FrigateAdres(url=str(entry.options[CONF_FRIGATE_URL]))
+    for entry in hass.config_entries.async_entries(FRIGATE_DOMEIN):
+        url = entry.data.get("url")
+        if url:
+            return FrigateAdres(
+                url=str(url),
+                gebruiker=entry.data.get("username") or None,
+                wachtwoord=entry.data.get("password") or None,
+                aanmelden=entry.data.get("auth_mode") or "login",
+                ssl=bool(entry.data.get("validate_ssl", True)),
+            )
+    return None
+
+
+def camera_naam(tablet: Tablet) -> str:
+    """Een naam die Frigate accepteert: letters, cijfers en _ (bijvoorbeeld trinity_woonkamer)."""
+    slak = re.sub(r"[^a-z0-9]+", "_", tablet.naam.lower()).strip("_")
+    return f"trinity_{slak or tablet.tablet_id[:8].lower()}"
+
+
+def detectiemaat(breedte: int, hoogte: int) -> tuple[int, int]:
+    """Dezelfde verhouding als de stream, korte kant hoogstens 720, even getallen."""
+    kort = min(breedte, hoogte)
+    schaal = min(DETECT_KORT, kort) / kort
+    b = round(breedte * schaal)
+    h = round(hoogte * schaal)
+    return b - b % 2, h - h % 2
+
+
+def vingerafdruk(url: str) -> str:
+    """Om te zien of adres of wachtwoord veranderd is, zonder het wachtwoord zelf te bewaren."""
+    return hashlib.sha256(url.encode()).hexdigest()[:16]
+
+
+def streammaat(tablet: Tablet) -> tuple[int, int] | None:
+    """De maat van de stream zoals de app hem nu codeert (nieuwere versies van de app)."""
+    stream = tablet.staat.get("stream") or {}
+    b, h = stream.get("breedte"), stream.get("hoogte")
+    if isinstance(b, int) and isinstance(h, int) and b > 0 and h > 0:
+        return b, h
+    return None
+
+
+class FrigateApi:
+    """De paar aanroepen die Trinity nodig heeft. Poort 5000 vraagt geen aanmelding, 8971 wel."""
+
+    def __init__(self, hass: HomeAssistant, adres: FrigateAdres) -> None:
+        self._adres = adres
+        self._basis = adres.url.rstrip("/")
+        self._sessie = async_get_clientsession(hass, verify_ssl=adres.ssl)
+        self._kop: dict[str, str] | None = None
+
+    async def _koppen(self) -> dict[str, str]:
+        if self._kop is not None:
+            return self._kop
+        a = self._adres
+        self._kop = {}
+        if a.aanmelden == "basic" and a.gebruiker and a.wachtwoord:
+            sleutel = base64.b64encode(f"{a.gebruiker}:{a.wachtwoord}".encode()).decode()
+            self._kop = {"Authorization": f"Basic {sleutel}"}
+        elif a.aanmelden == "bearer" and a.wachtwoord:
+            self._kop = {"Authorization": f"Bearer {a.wachtwoord}"}
+        elif a.gebruiker and a.wachtwoord:
+            async with asyncio.timeout(WACHT):
+                antwoord = await self._sessie.post(
+                    f"{self._basis}/api/login", json={"user": a.gebruiker, "password": a.wachtwoord}
+                )
+            if antwoord.status >= 400:
+                raise FrigateFout(f"aanmelden bij Frigate mislukt ({antwoord.status})")
+            morsel = antwoord.cookies.get("frigate_token")
+            if morsel is not None:
+                self._kop = {"Authorization": f"Bearer {morsel.value}"}
+        return self._kop
+
+    async def vraag(
+        self,
+        methode: str,
+        pad: str,
+        *,
+        json: dict[str, Any] | None = None,
+        params: dict[str, str] | None = None,
+    ) -> Any:
+        """Een aanroep; FrigateFout met de melding van Frigate als het niet lukt."""
+        try:
+            koppen = await self._koppen()
+            async with asyncio.timeout(WACHT):
+                antwoord = await self._sessie.request(
+                    methode, f"{self._basis}/api/{pad}", json=json, params=params, headers=koppen
+                )
+                try:
+                    inhoud: Any = await antwoord.json(content_type=None)
+                except ValueError:
+                    inhoud = None
+        except (TimeoutError, aiohttp.ClientError) as err:
+            raise FrigateFout(f"Frigate is niet bereikbaar op {self._basis}: {err or type(err).__name__}") from err
+        if antwoord.status >= 400 or (isinstance(inhoud, dict) and inhoud.get("success") is False):
+            melding = inhoud.get("message") if isinstance(inhoud, dict) else None
+            raise FrigateFout(f"Frigate: {melding or antwoord.status}")
+        return inhoud
+
+    async def config(self) -> dict[str, Any]:
+        return await self.vraag("GET", "config") or {}
+
+    async def zet(self, data: dict[str, Any], onderwerp: str | None = None) -> None:
+        """Wijziging in de config van Frigate; zonder herstart (Frigate zet terug als de config niet klopt)."""
+        body: dict[str, Any] = {"requires_restart": 0, "config_data": data}
+        if onderwerp:
+            body["update_topic"] = onderwerp
+        await self.vraag("PUT", "config/set", json=body)
+
+    async def go2rtc(self, naam: str, bron: str) -> None:
+        """De lopende go2rtc meteen bijwerken (de config geldt pas na een herstart)."""
+        await self.vraag("PUT", f"go2rtc/streams/{naam}", params={"src": bron})
+
+    async def go2rtc_weg(self, naam: str) -> None:
+        await self.vraag("DELETE", f"go2rtc/streams/{naam}")
+
+    async def maat(self, pad: str) -> tuple[int, int] | None:
+        """Breedte en hoogte zoals Frigate de stream ziet (ffprobe), of None."""
+        try:
+            uitkomst = await self.vraag("GET", "ffprobe", params={"paths": pad})
+        except FrigateFout as err:
+            _LOGGER.debug("ffprobe via Frigate mislukt: %s", err)
+            return None
+        for probe in uitkomst if isinstance(uitkomst, list) else []:
+            for s in ((probe.get("stdout") or {}).get("streams") or []) if isinstance(probe, dict) else []:
+                b, h = s.get("width"), s.get("height")
+                if isinstance(b, int) and isinstance(h, int) and b > 0 and h > 0:
+                    return b, h
+        return None
+
+
+def _api(hass: HomeAssistant) -> FrigateApi:
+    adres = zoek_adres(hass)
+    if adres is None:
+        raise FrigateFout(translation_domain=DOMAIN, translation_key="frigate_niet_gevonden")
+    return FrigateApi(hass, adres)
+
+
+async def _herlaad_integratie(hass: HomeAssistant) -> None:
+    """De Frigate-integratie kent alleen de camera's van bij het laden: herladen voor de nieuwe lijst."""
+    for entry in hass.config_entries.async_entries(FRIGATE_DOMEIN):
+        if entry.state is ConfigEntryState.LOADED:
+            await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_toevoegen(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) -> None:
+    """De tablet als camera in Frigate zetten."""
+    url = stream_url(tablet.staat.get("stream") or {})
+    if url is None:
+        raise FrigateFout(
+            translation_domain=DOMAIN, translation_key="stream_uit", translation_placeholders={"naam": tablet.naam}
+        )
+    api = _api(hass)
+    naam = entry.options.get(CONF_FRIGATE) or camera_naam(tablet)
+    async with tablet.frigate_slot:
+        tablet.frigate_fout = None
+        try:
+            # Eerst go2rtc: dan kan Frigate de stream meteen lezen en meten.
+            await api.go2rtc(naam, url)
+            await api.zet({"go2rtc": {"streams": {naam: [url]}}})
+            bestaand = (await api.config()).get("cameras") or {}
+            maat: tuple[int, int] | None = None
+            if naam not in bestaand:
+                gemeten = await api.maat(RESTREAM.format(naam)) or streammaat(tablet)
+                camera: dict[str, Any] = {
+                    "enabled": True,
+                    "friendly_name": tablet.naam,
+                    "ffmpeg": {
+                        "inputs": [
+                            {
+                                "path": RESTREAM.format(naam),
+                                "input_args": "preset-rtsp-restream",
+                                "roles": ["detect", "record"],
+                            }
+                        ]
+                    },
+                    "live": {"streams": {"Trinity": naam}},
+                }
+                if gemeten:
+                    maat = detectiemaat(*gemeten)
+                    camera["detect"] = {"width": maat[0], "height": maat[1]}
+                await api.zet({"cameras": {naam: camera}}, f"config/cameras/{naam}/add")
+            else:
+                detect = bestaand[naam].get("detect") or {}
+                if detect.get("width") and detect.get("height"):
+                    maat = (int(detect["width"]), int(detect["height"]))
+        except FrigateFout as err:
+            tablet.frigate_fout = str(err)
+            raise
+        opties = {**entry.options, CONF_FRIGATE: naam, CONF_FRIGATE_BRON: vingerafdruk(url)}
+        if maat:
+            opties[CONF_FRIGATE_MAAT] = f"{maat[0]}x{maat[1]}"
+        hass.config_entries.async_update_entry(entry, options=opties)
+    _LOGGER.info("Tablet %s staat in Frigate als %s", tablet.naam, naam)
+    entry.async_create_background_task(hass, _herlaad_integratie(hass), "trinity_frigate_herladen")
+
+
+async def async_verwijderen(
+    hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet | None, *, ontkoppeld: bool = False
+) -> None:
+    """De camera uit Frigate halen. Opnames en gebeurtenissen blijven staan (Frigate ruimt ze niet op).
+
+    ``ontkoppeld``: de tablet is net uit HA gehaald; zijn entry bestaat dan niet meer.
+    """
+    naam = entry.options.get(CONF_FRIGATE)
+    if not naam:
+        return
+    api = _api(hass)
+    slot = tablet.frigate_slot if tablet is not None else asyncio.Lock()
+    async with slot:
+        if tablet is not None:
+            tablet.frigate_fout = None
+        try:
+            config = await api.config()
+            if naam in (config.get("cameras") or {}):
+                await api.zet({"cameras": {naam: None}}, f"config/cameras/{naam}/remove")
+            if naam in ((config.get("go2rtc") or {}).get("streams") or {}):
+                await api.zet({"go2rtc": {"streams": {naam: None}}})
+            try:
+                await api.go2rtc_weg(naam)
+            except FrigateFout as err:
+                _LOGGER.debug("go2rtc-stream %s weghalen: %s", naam, err)
+        except FrigateFout as err:
+            if tablet is not None:
+                tablet.frigate_fout = str(err)
+            raise
+        if not ontkoppeld:
+            opties = {
+                k: v
+                for k, v in entry.options.items()
+                if k not in (CONF_FRIGATE, CONF_FRIGATE_BRON, CONF_FRIGATE_MAAT)
+            }
+            hass.config_entries.async_update_entry(entry, options=opties)
+    _LOGGER.info("Camera %s uit Frigate gehaald", naam)
+    hass.async_create_background_task(_herlaad_integratie(hass), "trinity_frigate_herladen")
+
+
+async def _bijwerken(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet, url: str) -> None:
+    """Nieuw adres of wachtwoord: alleen go2rtc in Frigate krijgt de nieuwe bron."""
+    naam = entry.options.get(CONF_FRIGATE)
+    if not naam:
+        return
+    try:
+        api = _api(hass)
+        async with tablet.frigate_slot:
+            await api.go2rtc(naam, url)
+            await api.zet({"go2rtc": {"streams": {naam: [url]}}})
+            hass.config_entries.async_update_entry(
+                entry, options={**entry.options, CONF_FRIGATE_BRON: vingerafdruk(url)}
+            )
+            tablet.frigate_fout = None
+    except FrigateFout as err:
+        tablet.frigate_fout = str(err)
+        _LOGGER.warning("Stream van %s in Frigate bijwerken mislukt: %s", tablet.naam, err)
+        return
+    _LOGGER.info("Frigate: nieuw adres of wachtwoord van %s doorgegeven", tablet.naam)
+
+
+@callback
+def volg(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) -> None:
+    """Bij elke nieuwe staat: klopt wat Frigate heeft nog met de tablet?"""
+    if not entry.options.get(CONF_FRIGATE):
+        return
+    url = stream_url(tablet.staat.get("stream") or {})
+    if url and vingerafdruk(url) != entry.options.get(CONF_FRIGATE_BRON) and not tablet.frigate_slot.locked():
+        entry.async_create_background_task(hass, _bijwerken(hass, entry, tablet, url), "trinity_frigate_bijwerken")
+    # Een andere beeldvorm laat Trinity (nog) zo; wel melden, één keer per nieuwe maat.
+    nu = streammaat(tablet)
+    detect = entry.options.get(CONF_FRIGATE_MAAT)
+    if nu and detect and andere_vorm(nu, detect):
+        sleutel = f"{nu[0]}x{nu[1]}"
+        if tablet.frigate_gemeld != sleutel:
+            tablet.frigate_gemeld = sleutel
+            _LOGGER.warning(
+                "Frigate detecteert %s op %s, maar de stream is nu %s: het beeld in Frigate is vervormd "
+                "tot Frigate een nieuwe detectiemaat krijgt en herstart",
+                tablet.naam,
+                detect,
+                sleutel,
+            )
+    elif tablet.frigate_gemeld is not None:
+        tablet.frigate_gemeld = None
+
+
+def andere_vorm(stream: tuple[int, int], detect: str) -> bool:
+    """Wijkt de verhouding van de stream meer dan 2% af van de detectiemaat?"""
+    try:
+        b, h = (int(x) for x in detect.split("x"))
+    except ValueError:
+        return False
+    return abs(stream[0] / stream[1] - b / h) > 0.02 * (b / h)
