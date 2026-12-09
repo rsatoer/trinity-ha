@@ -100,6 +100,11 @@
         "name": "Camera"
       }
     },
+    "image": {
+      "foute_code": {
+        "name": "Foute code"
+      }
+    },
     "update": {
       "app": {
         "name": "Trinity-app"

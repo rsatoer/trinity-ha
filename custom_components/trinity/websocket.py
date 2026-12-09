@@ -7,23 +7,37 @@ De tablet heeft al een ingelogde verbinding met HA (voor de bewegingssensoren). 
   hierover opdrachten (scherm, helderheid, pagina).
 - ``trinity/staat``: de actuele staat van de tablet, voor de entities.
 - ``trinity/foto``: een momentopname (JPEG, base64) als antwoord op de opdracht ``foto``.
+- ``trinity/gebeurtenis``: iets op de tablet waar HA van moet weten, zoals een foute alarmcode.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import logging
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr, discovery_flow
+from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr, discovery_flow, entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.util import dt as dt_util
 
-from .const import CONF_NAAM, CONF_TABLET_ID, DOMAIN
+from .const import (
+    CONF_NAAM,
+    CONF_TABLET_ID,
+    DOMAIN,
+    EVENT_FOUTE_CODE,
+    FOTO_WACHT,
+    SIGNAAL_FOUTE_CODE,
+)
 from .tablets import Tablet, Tablets
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @callback
@@ -32,6 +46,7 @@ def async_registreer(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_verbind)
     websocket_api.async_register_command(hass, ws_staat)
     websocket_api.async_register_command(hass, ws_foto)
+    websocket_api.async_register_command(hass, ws_gebeurtenis)
 
 
 @callback
@@ -145,6 +160,95 @@ def ws_foto(
         return
     tablet.foto_ontvangen(msg["verzoek"], jpeg)
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "trinity/gebeurtenis",
+        vol.Required("tablet_id"): str,
+        vol.Required("soort"): vol.In(["foute_code"]),
+        vol.Optional("gegevens", default=dict): dict,
+    }
+)
+@callback
+def ws_gebeurtenis(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Een gebeurtenis van een gekoppelde tablet. Alleen over de eigen verbinding van die tablet."""
+    tablets: Tablets = hass.data[DOMAIN]
+    tablet = tablets.get(msg["tablet_id"])
+    if tablet is None or tablet.verbinding is not connection:
+        connection.send_error(msg["id"], "not_found", "Tablet is niet via deze verbinding gemeld")
+        return
+    entry = tablets.entry(tablet.tablet_id)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Tablet is niet gekoppeld")
+        return
+    gegevens: dict[str, Any] = msg["gegevens"]
+    verzoek = gegevens.get("verzoek")
+    # De foto volgt op dit bericht; nu al klaarzetten, zodat hij niet langs komt voordat we wachten.
+    toekomst = tablet.verwacht_foto(hass, verzoek) if isinstance(verzoek, str) and verzoek else None
+    connection.send_result(msg["id"])
+    entry.async_create_background_task(
+        hass,
+        _foute_code(hass, tablet, entry.entry_id, gegevens, verzoek, toekomst, connection.context(msg)),
+        f"{DOMAIN} foute code {tablet.naam}",
+    )
+
+
+async def _foute_code(
+    hass: HomeAssistant,
+    tablet: Tablet,
+    entry_id: str,
+    gegevens: dict[str, Any],
+    verzoek: str | None,
+    toekomst: asyncio.Future[bytes | None] | None,
+    context: Context,
+) -> None:
+    """Wacht kort op de foto, bewaar hem voor de image-entity en stuur het event."""
+    foto: bytes | None = None
+    if toekomst is not None and verzoek is not None:
+        try:
+            async with asyncio.timeout(FOTO_WACHT):
+                foto = await toekomst
+        except TimeoutError:
+            _LOGGER.debug("Geen foto van %s bij de foute code", tablet.naam)
+        finally:
+            tablet.fotos.pop(verzoek, None)
+            if not toekomst.done():
+                toekomst.set_result(None)
+    image: str | None = None
+    if foto:
+        tablet.foute_code_foto = foto
+        tablet.foute_code_tijd = dt_util.utcnow()
+        async_dispatcher_send(hass, SIGNAAL_FOUTE_CODE.format(tablet.tablet_id))
+        image = er.async_get(hass).async_get_entity_id("image", DOMAIN, f"{tablet.tablet_id}_foute_code")
+    apparaat = _zoek_apparaat(dr.async_get(hass), tablet.tablet_id, entry_id)
+    te_vaak = gegevens.get("te_vaak") is True
+    _LOGGER.info(
+        "Foute alarmcode op %s%s%s",
+        tablet.naam,
+        f" (poging {_getal(gegevens.get('poging'))})" if _getal(gegevens.get("poging")) else "",
+        ": te vaak, het alarm gaat af" if te_vaak else "",
+    )
+    hass.bus.async_fire(
+        EVENT_FOUTE_CODE,
+        {
+            "device_id": apparaat.id if apparaat else None,
+            "tablet": tablet.naam,
+            "alarm": gegevens["alarm"] if isinstance(gegevens.get("alarm"), str) else None,
+            "poging": _getal(gegevens.get("poging")),
+            "max": _getal(gegevens.get("max")),
+            "te_vaak": te_vaak,
+            "foto": image,
+        },
+        context=context,
+    )
+
+
+def _getal(waarde: Any) -> int | None:
+    """Een geheel getal uit de gegevens van de tablet, of None."""
+    return waarde if isinstance(waarde, int) and not isinstance(waarde, bool) else None
 
 
 @callback

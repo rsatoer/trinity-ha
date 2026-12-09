@@ -24,6 +24,7 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 | Scherm | switch | Scherm aan (Trinity in beeld) of uit. Voor uit is apparaatbeheer op de tablet nodig. |
 | Wekken bij beweging | switch (configuratie) | Uit: bewegingssensoren en de camera zetten het scherm niet meer aan. Camerabeweging blijft gemeld. |
 | Camera | camera | Momentopname van de camera van de tablet; live beeld als op de tablet Geavanceerd › Camerastream aan staat. Alleen als de camera op de tablet aan staat. |
+| Foute code | image | De foto die de tablet maakte bij de laatste foute alarmcode (zie Alarm). Leeg tot de eerste foute code, en na een herstart van HA. |
 | Helderheid | number | De helderheid die de tablet nu gebruikt. Instellen zet de tablet op een vaste helderheid. |
 | Pagina | select | De pagina die in beeld is; kies een andere om te wisselen. |
 | Rol | sensor | Wandpaneel, achtergrond of smartspeaker |
@@ -53,6 +54,37 @@ data:
 Een momentopname vraagt de integratie aan de tablet; die zet de camera daarvoor zo nodig even aan. Een foto van minder dan vijf seconden oud gaat opnieuw mee, zodat een dashboard de camera niet steeds aanzet.
 
 Live beeld komt van de stream van de tablet. Zet die aan in Trinity › Instellingen › Geavanceerd › Camerastream. Daar staat ook het adres met wachtwoord, en een voorbeeld voor Frigate. Zet poort 8554 nooit open naar internet.
+
+## Alarm
+
+Staat in Trinity bij Geavanceerd › Koppelingen een alarmpaneel ingesteld (bijvoorbeeld Alarmo), dan toont het wandpaneel zolang het alarm aan staat alleen een toetsenblok. De code gaat naar Home Assistant; het alarmpaneel controleert hem, de tablet kent hem niet. Zet in Alarmo daarom een code verplicht bij uitschakelen.
+
+Bij een foute code stuurt de tablet een gebeurtenis naar deze integratie en, met de cameramodule aan, een foto. De integratie wacht tot acht seconden op die foto, zet hem in de entity **Foute code** en stuurt dan het event `trinity_foute_code`:
+
+| Veld | Wat |
+| --- | --- |
+| `device_id` | Het apparaat van de tablet |
+| `tablet` | De naam van de tablet |
+| `alarm` | Het alarmpaneel, bijvoorbeeld `alarm_control_panel.alarmo` |
+| `poging`, `max` | De hoeveelste foute code dit is, en na hoeveel het alarm afgaat (0 = nooit) |
+| `te_vaak` | `true` als het alarm daardoor nu afgaat |
+| `foto` | De image-entity met de foto, of `null` als er geen foto is |
+
+Een pushmelding met de foto:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: trinity_foute_code
+actions:
+  - action: notify.mobile_app_telefoon_robert
+    data:
+      title: "Foute alarmcode op {{ trigger.event.data.tablet }}"
+      message: >-
+        Poging {{ trigger.event.data.poging }}{% if trigger.event.data.te_vaak %}: het alarm gaat af{% endif %}
+      data:
+        image: "{{ '/api/image_proxy/' ~ trigger.event.data.foto if trigger.event.data.foto else '' }}"
+```
 
 ## Rollen
 

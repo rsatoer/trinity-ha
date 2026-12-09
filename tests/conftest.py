@@ -15,5 +15,6 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture(autouse=True)
 async def camera_vooraf(hass: HomeAssistant) -> None:
-    """Het camera-onderdeel vóór de testverbinding laden: daarna kan het geen webadressen meer toevoegen."""
+    """Camera en image vóór de testverbinding laden: daarna kunnen ze geen webadressen meer toevoegen."""
     assert await async_setup_component(hass, "camera", {})
+    assert await async_setup_component(hass, "image", {})
