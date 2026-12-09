@@ -35,3 +35,10 @@ CONF_FRIGATE_BRON = "frigate_bron"
 CONF_FRIGATE_MAAT = "frigate_maat"
 # Het adres van Frigate kan veranderd zijn: de Frigate-schakelaars kijken opnieuw of ze beschikbaar zijn.
 SIGNAAL_FRIGATE = f"{DOMAIN}_frigate"
+
+# Alarm: een foute code op het alarmscherm van een tablet. Het event komt pas als de foto er is (of niet komt),
+# zodat een automatisering de foto meteen kan meesturen.
+EVENT_FOUTE_CODE = f"{DOMAIN}_foute_code"
+SIGNAAL_FOUTE_CODE = "trinity_foute_code_{}"
+# Zo lang wacht de integratie op de foto bij een foute code.
+FOTO_WACHT = 8.0

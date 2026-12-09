@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime
 import secrets
 import time
 from typing import TYPE_CHECKING, Any
@@ -53,6 +54,9 @@ class Tablet:
     frigate_slot: asyncio.Lock = field(default_factory=asyncio.Lock)
     frigate_fout: str | None = None
     frigate_gemeld: str | None = None
+    # Alarm: de foto van de laatste foute code (voor de image-entity) en wanneer die gemaakt is.
+    foute_code_foto: bytes | None = None
+    foute_code_tijd: datetime | None = None
 
     @property
     def verbonden(self) -> bool:
@@ -101,6 +105,13 @@ class Tablet:
                 toekomst.set_result(None)
 
     @callback
+    @callback
+    def verwacht_foto(self, hass: HomeAssistant, verzoek: str) -> asyncio.Future[bytes | None]:
+        """Een foto die de tablet uit zichzelf stuurt (zoals bij een foute alarmcode) onder dit verzoek."""
+        toekomst: asyncio.Future[bytes | None] = hass.loop.create_future()
+        self.fotos[verzoek] = toekomst
+        return toekomst
+
     def foto_ontvangen(self, verzoek: str, jpeg: bytes) -> None:
         """De tablet stuurt een foto terug."""
         self.laatste_foto = jpeg
