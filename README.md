@@ -111,6 +111,15 @@ actions:
         image: "{{ '/api/image_proxy/' ~ trigger.event.data.foto if trigger.event.data.foto else '' }}"
 ```
 
+## Assistent: antwoord op een speaker
+
+In Trinity (Instellingen › Assistent › Antwoord afspelen op) kies je waar het antwoord klinkt: op de tablet, op een vaste speaker, of op de speaker in dezelfde ruimte als de tablet. De vraag gaat altijd via de microfoon van de tablet; een speaker kan geen microfoon zijn.
+
+- De ruimte is die van het apparaat van de tablet in HA. Een speaker (`media_player`) telt mee als hij zelf, of anders zijn apparaat, in dezelfde ruimte staat. Google Cast gaat voor.
+- Trinity speelt het gesproken antwoord van de assistent af op de speaker (`media_player.play_media`). Je hoort dus dezelfde stem als op de tablet.
+- Het antwoord komt 1 tot 3 seconden later, vaak met een startgeluidje. Muziek op die speaker stopt. Bij een wedervraag luistert de tablet pas weer als de speaker klaar is.
+- Lukt het niet (geen speaker in de ruimte, of hij is onbereikbaar), dan klinkt het antwoord op de tablet.
+
 ## Rollen
 
 De tablet (of telefoon) heeft in Trinity een rol. Alleen een **wandpaneel** wordt vanuit HA bediend op scherm en pagina's. Bij **Achtergrond** (bijvoorbeeld een oude telefoon als camera) en **Smartspeaker** laat Trinity het scherm met rust; de entities Scherm, Wekken bij beweging, Helderheid en Pagina zijn dan niet beschikbaar. Camera, beweging, stream, batterij en de update-entity werken gewoon.
