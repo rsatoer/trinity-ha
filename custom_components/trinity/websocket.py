@@ -305,7 +305,8 @@ def ws_speakers(
         return
     apparaten = dr.async_get(hass)
     entities = er.async_get(hass)
-    apparaat = apparaten.async_get_device(identifiers={(DOMAIN, tablet.tablet_id)})
+    entry = tablets.entry(tablet.tablet_id)
+    apparaat = _zoek_apparaat(apparaten, tablet.tablet_id, entry.entry_id) if entry else None
     ruimte_id = apparaat.area_id if apparaat else None
     if ruimte_id is None:
         connection.send_result(msg["id"], {"ruimte": None, "speakers": []})

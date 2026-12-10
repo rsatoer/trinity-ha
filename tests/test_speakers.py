@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
 from custom_components.trinity.const import DOMAIN
+from custom_components.trinity.websocket import _zoek_apparaat
 
 
 async def test_speakers_in_ruimte(hass: HomeAssistant, hass_ws_client) -> None:
@@ -24,7 +25,7 @@ async def test_speakers_in_ruimte(hass: HomeAssistant, hass_ws_client) -> None:
 
     woonkamer = ruimtes.async_create("Woonkamer")
     keuken = ruimtes.async_create("Keuken")
-    tablet = apparaten.async_get_device(identifiers={(DOMAIN, "abc-123")})
+    tablet = _zoek_apparaat(apparaten, "abc-123", entry.entry_id)
     apparaten.async_update_device(tablet.id, area_id=woonkamer.id)
 
     # Een Google-speaker via zijn apparaat in de woonkamer, een andere speaker zelf in de woonkamer,
