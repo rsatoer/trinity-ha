@@ -57,6 +57,27 @@ class Tablet:
     # Alarm: de foto van de laatste foute code (voor de image-entity) en wanneer die gemaakt is.
     foute_code_foto: bytes | None = None
     foute_code_tijd: datetime | None = None
+    # Camera op afroep: wat Trinity Frigate het laatst vroeg (camera aan of uit), en wanneer.
+    frigate_aan: bool | None = None
+    frigate_aan_tijd: float = 0.0
+    frigate_hwaccel_bezig: bool = False
+
+    @property
+    def camera_afroep(self) -> bool:
+        """Staat de camera op afroep (de app meldt dat)?"""
+        return bool((self.staat.get("camera") or {}).get("afroep"))
+
+    @property
+    def camera_slaapt(self) -> bool:
+        """Slaapt de camera op afroep? Dan is er geen stream en geen nieuwe foto."""
+        camera = self.staat.get("camera") or {}
+        return bool(camera.get("afroep")) and camera.get("wakker") is False
+
+    @property
+    def is_paneel(self) -> bool | None:
+        """Wandpaneel? None zolang de tablet zijn rol nog niet meldde (bijvoorbeeld net na een herstart van HA)."""
+        rol = self.staat.get("rol")
+        return None if rol is None else rol == "kiosk"
 
     @property
     def verbonden(self) -> bool:
@@ -82,6 +103,9 @@ class Tablet:
         """
         if self.laatste_foto is not None and time.monotonic() - self.laatste_foto_tijd < 5:
             return self.laatste_foto
+        # Camera op afroep die slaapt: niet wekken voor een foto (een dashboard vraagt er steeds om).
+        if self.camera_slaapt:
+            return self.laatste_foto
         lopend = next((f for f in self.fotos.values() if not f.done()), None)
         if lopend is not None:
             try:
@@ -104,7 +128,6 @@ class Tablet:
             if not toekomst.done():
                 toekomst.set_result(None)
 
-    @callback
     @callback
     def verwacht_foto(self, hass: HomeAssistant, verzoek: str) -> asyncio.Future[bytes | None]:
         """Een foto die de tablet uit zichzelf stuurt (zoals bij een foute alarmcode) onder dit verzoek."""

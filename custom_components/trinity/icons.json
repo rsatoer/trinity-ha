@@ -56,6 +56,12 @@
         "state": {
           "on": "mdi:video-wireless"
         }
+      },
+      "camera_wakker": {
+        "default": "mdi:cctv",
+        "state": {
+          "off": "mdi:sleep"
+        }
       }
     },
     "update": {
@@ -67,6 +73,11 @@
       "foute_code": {
         "default": "mdi:shield-alert"
       }
+    },
+    "button": {
+      "camera_herstarten": {
+        "default": "mdi:camera-retake"
+      }
     }
   },
   "services": {
@@ -75,6 +86,9 @@
     },
     "herlaad_pagina": {
       "service": "mdi:refresh"
+    },
+    "camera_wekken": {
+      "service": "mdi:cctv"
     }
   }
 }

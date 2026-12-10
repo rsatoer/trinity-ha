@@ -12,6 +12,9 @@ from . import TrinityConfigEntry
 from .entity import TrinityEntity
 from .tablets import Tablet, stream_url
 
+# Zo lang (seconden) houdt live beeld in HA een camera op afroep wakker.
+LIVE_WAKKER = 300
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: TrinityConfigEntry, async_add_entities: AddEntitiesCallback
@@ -48,6 +51,9 @@ class TrinityCamera(TrinityEntity, Camera):
         return bool(self._stream().get("kijkers"))
 
     async def stream_source(self) -> str | None:
+        # Camera op afroep: live beeld openen wekt hem (vijf minuten). De stream wacht even tot hij wakker is.
+        if self._tablet.camera_afroep:
+            self._tablet.stuur("camera_wek", seconden=LIVE_WAKKER, door="live beeld in HA")
         return stream_url(self._stream())
 
     async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:

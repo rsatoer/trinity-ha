@@ -33,6 +33,10 @@ CONF_FRIGATE_URL = "frigate_url"
 CONF_FRIGATE = "frigate"
 CONF_FRIGATE_BRON = "frigate_bron"
 CONF_FRIGATE_MAAT = "frigate_maat"
+# Frigate decodeert de camera zonder hardwareversnelling (ook bij camera's van voor die keuze).
+CONF_FRIGATE_HWACCEL = "frigate_hwaccel"
+# Trinity zette de camera in Frigate uit (camera op afroep die slaapt); weer aan als hij wakker wordt.
+CONF_FRIGATE_UIT = "frigate_uit"
 # Het adres van Frigate kan veranderd zijn: de Frigate-schakelaars kijken opnieuw of ze beschikbaar zijn.
 SIGNAAL_FRIGATE = f"{DOMAIN}_frigate"
 

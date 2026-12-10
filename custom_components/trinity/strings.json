@@ -65,6 +65,17 @@
             "name": "Viewers"
           }
         }
+      },
+      "camera_wakker": {
+        "name": "Camera awake",
+        "state_attributes": {
+          "tot": {
+            "name": "Until"
+          },
+          "door": {
+            "name": "Woken by"
+          }
+        }
       }
     },
     "sensor": {
@@ -109,6 +120,11 @@
       "app": {
         "name": "Trinity app"
       }
+    },
+    "button": {
+      "camera_herstarten": {
+        "name": "Restart camera"
+      }
     }
   },
   "services": {
@@ -137,6 +153,20 @@
         "pagina": {
           "name": "Page",
           "description": "Name or id of the page; empty for the page that is shown now."
+        }
+      }
+    },
+    "camera_wekken": {
+      "name": "Wake camera",
+      "description": "Wakes the camera of a Trinity tablet that is set to on demand, for a number of minutes. Without on demand it does nothing.",
+      "fields": {
+        "tablet": {
+          "name": "Tablet",
+          "description": "The Trinity tablet."
+        },
+        "minuten": {
+          "name": "Minutes",
+          "description": "How long the camera stays awake; 5 if empty."
         }
       }
     }

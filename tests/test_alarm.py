@@ -68,11 +68,14 @@ async def test_foute_code_met_foto(hass: HomeAssistant, hass_ws_client, hass_cli
 
 async def test_foute_code_zonder_foto(hass: HomeAssistant, hass_ws_client) -> None:
     client, _ = await _koppel(hass, hass_ws_client)
+    # Alleen een wandpaneel heeft een alarmscherm (en de foto-entity).
+    await _staat(client, 2, STAAT)
+    await hass.async_block_till_done()
     events = async_capture_events(hass, EVENT_FOUTE_CODE)
 
     await client.send_json(
         {
-            "id": 2,
+            "id": 3,
             "type": "trinity/gebeurtenis",
             "tablet_id": "abc-123",
             "soort": "foute_code",
