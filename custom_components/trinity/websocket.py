@@ -23,7 +23,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
 from homeassistant.core import Context, HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr, discovery_flow, entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, discovery_flow, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
@@ -47,6 +47,7 @@ def async_registreer(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_staat)
     websocket_api.async_register_command(hass, ws_foto)
     websocket_api.async_register_command(hass, ws_gebeurtenis)
+    websocket_api.async_register_command(hass, ws_speakers)
 
 
 @callback
@@ -280,3 +281,54 @@ def _zoek_apparaat(register: dr.DeviceRegistry, tablet_id: str, entry_id: str) -
     if zoek is not None:
         return zoek((DOMAIN, tablet_id), entry_id)
     return register.async_get_device(identifiers={(DOMAIN, tablet_id)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "trinity/speakers",
+        vol.Required("tablet_id"): str,
+    }
+)
+@callback
+def ws_speakers(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """De speakers (media_player) in dezelfde ruimte als de tablet, voor "antwoord in deze ruimte".
+
+    Alleen over de eigen verbinding van die tablet. De ruimte is die van het apparaat in HA; een speaker
+    telt mee als zijn eigen ruimte, of anders die van zijn apparaat, gelijk is. Google Cast eerst.
+    """
+    tablets: Tablets = hass.data[DOMAIN]
+    tablet = tablets.get(msg["tablet_id"])
+    if tablet is None or tablet.verbinding is not connection:
+        connection.send_error(msg["id"], "not_found", "Tablet is niet via deze verbinding gemeld")
+        return
+    apparaten = dr.async_get(hass)
+    entities = er.async_get(hass)
+    apparaat = apparaten.async_get_device(identifiers={(DOMAIN, tablet.tablet_id)})
+    ruimte_id = apparaat.area_id if apparaat else None
+    if ruimte_id is None:
+        connection.send_result(msg["id"], {"ruimte": None, "speakers": []})
+        return
+    ruimte = ar.async_get(hass).async_get_area(ruimte_id)
+    speakers: list[dict[str, Any]] = []
+    for item in entities.entities.values():
+        if item.domain != "media_player" or item.platform == DOMAIN or item.disabled:
+            continue
+        eigen = item.area_id
+        if eigen is None and item.device_id:
+            speaker_apparaat = apparaten.async_get(item.device_id)
+            eigen = speaker_apparaat.area_id if speaker_apparaat else None
+        if eigen != ruimte_id:
+            continue
+        toestand = hass.states.get(item.entity_id)
+        speakers.append(
+            {
+                "entity_id": item.entity_id,
+                "naam": (toestand.name if toestand else None) or item.name or item.original_name or item.entity_id,
+                "platform": item.platform,
+                "staat": toestand.state if toestand else None,
+            }
+        )
+    speakers.sort(key=lambda s: (s["platform"] != "cast", s["staat"] in (None, "unavailable"), s["naam"]))
+    connection.send_result(msg["id"], {"ruimte": ruimte.name if ruimte else None, "speakers": speakers})
