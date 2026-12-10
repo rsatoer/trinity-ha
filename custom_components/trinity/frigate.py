@@ -9,6 +9,13 @@ Zo doet de wizard van Frigate (0.18) het zelf ook, zonder herstart:
 Een andere beeldmaat (staand/liggend, andere kwaliteit) vraagt in Frigate nog een herstart. Dat
 doet Trinity niet: de schakelaar laat de detectiemaat en de streammaat zien, en het logboek meldt
 het verschil.
+
+Frigate decodeert een Trinity-camera zonder hardwareversnelling (``hwaccel_args: []``): de stream is
+klein, en de VAAPI-decoder liet ffmpeg met deze streams om de paar minuten vastlopen.
+
+Staat de camera op afroep, dan zet Trinity hem in Frigate uit terwijl hij slaapt en weer aan als hij
+wakker wordt. Dat gaat tijdens het draaien (het commando ``<camera>/enabled/set`` over de websocket
+van Frigate), zonder de config te wijzigen.
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ from dataclasses import dataclass
 import hashlib
 import logging
 import re
+import time
 from typing import Any
 
 import aiohttp
@@ -29,7 +37,17 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import CONF_FRIGATE, CONF_FRIGATE_BRON, CONF_FRIGATE_MAAT, CONF_FRIGATE_URL, DOMAIN, SOORT, SOORT_HUB
+from .const import (
+    CONF_FRIGATE,
+    CONF_FRIGATE_BRON,
+    CONF_FRIGATE_HWACCEL,
+    CONF_FRIGATE_MAAT,
+    CONF_FRIGATE_UIT,
+    CONF_FRIGATE_URL,
+    DOMAIN,
+    SOORT,
+    SOORT_HUB,
+)
 from .tablets import Tablet, stream_url
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,6 +57,12 @@ RESTREAM = "rtsp://127.0.0.1:8554/{}"
 # Zoals de wizard van Frigate: de korte kant van de detectiemaat hoogstens 720 pixels.
 DETECT_KORT = 720
 WACHT = 30
+# Een camera die Trinity in Frigate uitzette, nog eens uitzetten na zo veel seconden (Frigate kan herstart zijn).
+OPNIEUW_UIT = 600
+# Zo lang wacht Trinity op de bevestiging van een commando over de websocket.
+BEVESTIGING = 3
+# Frigate decodeert Trinity-camera's zonder hardwareversnelling.
+GEEN_HWACCEL: list[str] = []
 
 
 class FrigateFout(HomeAssistantError):
@@ -206,6 +230,36 @@ class FrigateApi:
             body["update_topic"] = onderwerp
         await self.vraag("PUT", "config/set", json=body)
 
+    async def commando(self, onderwerp: str, inhoud: str, bevestiging: str | None = None) -> bool:
+        """Een commando tijdens het draaien, zoals ``<camera>/enabled/set``, over de websocket van Frigate.
+
+        Met ``bevestiging`` wacht Trinity even op dat bericht van Frigate (zoals ``<camera>/enabled/state``);
+        True als het kwam.
+        """
+        try:
+            koppen = await self._koppen()
+            async with asyncio.timeout(WACHT):
+                async with self._sessie.ws_connect(f"{self._basis}/ws", headers=koppen) as ws:
+                    await ws.send_json({"topic": onderwerp, "payload": inhoud})
+                    if bevestiging is None:
+                        return True
+                    try:
+                        async with asyncio.timeout(BEVESTIGING):
+                            async for bericht in ws:
+                                if bericht.type is not aiohttp.WSMsgType.TEXT:
+                                    continue
+                                try:
+                                    gegevens = bericht.json()
+                                except ValueError:
+                                    continue
+                                if isinstance(gegevens, dict) and gegevens.get("topic") == bevestiging:
+                                    return True
+                    except TimeoutError:
+                        return False
+                    return False
+        except (TimeoutError, aiohttp.ClientError) as err:
+            raise FrigateFout(f"Frigate is niet bereikbaar op {self._basis}: {err or type(err).__name__}") from err
+
     async def go2rtc(self, naam: str, bron: str) -> None:
         """De lopende go2rtc meteen bijwerken (de config geldt pas na een herstart)."""
         await self.vraag("PUT", f"go2rtc/streams/{naam}", params={"src": bron})
@@ -259,12 +313,14 @@ async def async_toevoegen(hass: HomeAssistant, entry: ConfigEntry, tablet: Table
             await api.go2rtc(naam, url)
             await api.zet({"go2rtc": {"streams": {naam: [url]}}})
             maat: tuple[int, int] | None = None
-            if naam not in bestaand:
+            nieuw = naam not in bestaand
+            if nieuw:
                 gemeten = await api.maat(RESTREAM.format(naam)) or streammaat(tablet)
                 camera: dict[str, Any] = {
                     "enabled": True,
                     "friendly_name": tablet.naam,
                     "ffmpeg": {
+                        "hwaccel_args": GEEN_HWACCEL,
                         "inputs": [
                             {
                                 "path": RESTREAM.format(naam),
@@ -287,6 +343,11 @@ async def async_toevoegen(hass: HomeAssistant, entry: ConfigEntry, tablet: Table
             tablet.frigate_fout = str(err)
             raise
         opties = {**entry.options, CONF_FRIGATE: naam, CONF_FRIGATE_BRON: vingerafdruk(url)}
+        # Zelf toegevoegd: zonder hardwareversnelling. Een camera die er al stond, krijgt dat bij de volgende staat.
+        if nieuw:
+            opties[CONF_FRIGATE_HWACCEL] = True
+        else:
+            opties.pop(CONF_FRIGATE_HWACCEL, None)
         if maat:
             opties[CONF_FRIGATE_MAAT] = f"{maat[0]}x{maat[1]}"
         hass.config_entries.async_update_entry(entry, options=opties)
@@ -327,7 +388,7 @@ async def async_verwijderen(
             opties = {
                 k: v
                 for k, v in entry.options.items()
-                if k not in (CONF_FRIGATE, CONF_FRIGATE_BRON, CONF_FRIGATE_MAAT)
+                if k not in (CONF_FRIGATE, CONF_FRIGATE_BRON, CONF_FRIGATE_MAAT, CONF_FRIGATE_HWACCEL, CONF_FRIGATE_UIT)
             }
             hass.config_entries.async_update_entry(entry, options=opties)
     _LOGGER.info("Camera %s uit Frigate gehaald", naam)
@@ -355,6 +416,55 @@ async def _bijwerken(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet, ur
     _LOGGER.info("Frigate: nieuw adres of wachtwoord van %s doorgegeven", tablet.naam)
 
 
+async def _hwaccel_uit(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) -> None:
+    """Een camera die Trinity eerder toevoegde: alsnog zonder hardwareversnelling (geldt na een herstart van Frigate)."""
+    naam = entry.options.get(CONF_FRIGATE)
+    if not naam:
+        return
+    try:
+        api = _api(hass)
+        async with tablet.frigate_slot:
+            camera = ((await api.config()).get("cameras") or {}).get(naam)
+            if camera is None:
+                return
+            if (camera.get("ffmpeg") or {}).get("hwaccel_args") != GEEN_HWACCEL:
+                await api.zet({"cameras": {naam: {"ffmpeg": {"hwaccel_args": GEEN_HWACCEL}}}})
+                _LOGGER.info(
+                    "Frigate: %s decodeert voortaan zonder hardwareversnelling (na de volgende herstart van Frigate)",
+                    naam,
+                )
+            hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FRIGATE_HWACCEL: True})
+    except FrigateFout as err:
+        _LOGGER.warning("Hardwareversnelling uitzetten voor %s in Frigate mislukt: %s", naam, err)
+    finally:
+        tablet.frigate_hwaccel_bezig = False
+
+
+async def _zet_aan(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet, aan: bool) -> None:
+    """De camera in Frigate aan of uit, tijdens het draaien (camera op afroep)."""
+    naam = entry.options.get(CONF_FRIGATE)
+    if not naam:
+        return
+    try:
+        bevestigd = await _api(hass).commando(
+            f"{naam}/enabled/set", "ON" if aan else "OFF", bevestiging=f"{naam}/enabled/state"
+        )
+    except FrigateFout as err:
+        # Een volgende staat probeert het opnieuw.
+        tablet.frigate_aan = None
+        _LOGGER.warning("Camera %s in Frigate %s mislukt: %s", naam, "aanzetten" if aan else "uitzetten", err)
+        return
+    if bool(entry.options.get(CONF_FRIGATE_UIT)) == aan:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FRIGATE_UIT: not aan})
+    _LOGGER.info(
+        "Frigate: camera %s %s (camera op afroep %s)%s",
+        naam,
+        "aan" if aan else "uit",
+        "wakker" if aan else "slaapt",
+        "" if bevestigd else "; Frigate bevestigde het niet",
+    )
+
+
 @callback
 def volg(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) -> None:
     """Bij elke nieuwe staat: klopt wat Frigate heeft nog met de tablet?"""
@@ -363,6 +473,21 @@ def volg(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) -> None:
     url = stream_url(tablet.staat.get("stream") or {})
     if url and vingerafdruk(url) != entry.options.get(CONF_FRIGATE_BRON) and not tablet.frigate_slot.locked():
         entry.async_create_background_task(hass, _bijwerken(hass, entry, tablet, url), "trinity_frigate_bijwerken")
+    # Eerder toegevoegd, nog met hardwareversnelling: één keer bijwerken.
+    if not entry.options.get(CONF_FRIGATE_HWACCEL) and not tablet.frigate_hwaccel_bezig and tablet.verbonden:
+        tablet.frigate_hwaccel_bezig = True
+        entry.async_create_background_task(hass, _hwaccel_uit(hass, entry, tablet), "trinity_frigate_hwaccel")
+    # Camera op afroep: in Frigate uit terwijl hij slaapt, anders aan. Uit nog eens na een tijdje (Frigate kan herstart
+    # zijn). Zonder afroep alleen terug aan als Trinity hem uitzette; een camera die je zelf uitzette blijft uit.
+    beheerd = tablet.camera_afroep or bool(entry.options.get(CONF_FRIGATE_UIT))
+    if tablet.verbonden and "camera" in tablet.staat and beheerd:
+        gewenst = not tablet.camera_slaapt
+        nu = time.monotonic()
+        opnieuw = not gewenst and nu - tablet.frigate_aan_tijd > OPNIEUW_UIT
+        if tablet.frigate_aan != gewenst or opnieuw:
+            tablet.frigate_aan = gewenst
+            tablet.frigate_aan_tijd = nu
+            entry.async_create_background_task(hass, _zet_aan(hass, entry, tablet, gewenst), "trinity_frigate_aan")
     # Een andere beeldvorm laat Trinity (nog) zo; wel melden, één keer per nieuwe maat.
     nu = streammaat(tablet)
     detect = entry.options.get(CONF_FRIGATE_MAAT)

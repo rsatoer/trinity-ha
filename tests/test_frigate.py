@@ -101,6 +101,7 @@ async def test_toevoegen_bijhouden_weghalen(hass: HomeAssistant, hass_ws_client,
                     "enabled": True,
                     "friendly_name": "Wandpaneel",
                     "ffmpeg": {
+                        "hwaccel_args": [],
                         "inputs": [
                             {
                                 "path": f"rtsp://127.0.0.1:8554/{NAAM}",
@@ -116,7 +117,12 @@ async def test_toevoegen_bijhouden_weghalen(hass: HomeAssistant, hass_ws_client,
         },
     }
     assert _aanroepen(aioclient_mock, "GET", "ffprobe")[0][1].query["paths"] == f"rtsp://127.0.0.1:8554/{NAAM}"
-    assert entry.options == {"frigate": NAAM, "frigate_bron": vingerafdruk(BRON), "frigate_maat": "1280x720"}
+    assert entry.options == {
+        "frigate": NAAM,
+        "frigate_bron": vingerafdruk(BRON),
+        "frigate_maat": "1280x720",
+        "frigate_hwaccel": True,
+    }
     toestand = hass.states.get(schakelaar)
     assert toestand.state == "on"
     assert toestand.attributes["camera"] == NAAM

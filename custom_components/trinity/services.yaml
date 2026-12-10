@@ -22,3 +22,19 @@ herlaad_pagina:
       required: false
       selector:
         text:
+
+camera_wekken:
+  fields:
+    tablet:
+      required: true
+      selector:
+        device:
+          integration: trinity
+    minuten:
+      required: false
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min

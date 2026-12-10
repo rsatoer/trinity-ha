@@ -65,6 +65,17 @@
             "name": "Kijkers"
           }
         }
+      },
+      "camera_wakker": {
+        "name": "Camera wakker",
+        "state_attributes": {
+          "tot": {
+            "name": "Tot"
+          },
+          "door": {
+            "name": "Gewekt door"
+          }
+        }
       }
     },
     "sensor": {
@@ -109,6 +120,11 @@
       "app": {
         "name": "Trinity-app"
       }
+    },
+    "button": {
+      "camera_herstarten": {
+        "name": "Camera herstarten"
+      }
     }
   },
   "services": {
@@ -137,6 +153,20 @@
         "pagina": {
           "name": "Pagina",
           "description": "Naam of id van de pagina; leeg voor de pagina die nu in beeld is."
+        }
+      }
+    },
+    "camera_wekken": {
+      "name": "Camera wekken",
+      "description": "Wekt de camera van een Trinity-tablet die op afroep staat, voor een aantal minuten. Zonder afroep doet het niets.",
+      "fields": {
+        "tablet": {
+          "name": "Tablet",
+          "description": "De Trinity-tablet."
+        },
+        "minuten": {
+          "name": "Minuten",
+          "description": "Hoe lang de camera wakker blijft; leeg is 5."
         }
       }
     }

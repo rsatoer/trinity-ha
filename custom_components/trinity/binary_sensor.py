@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import TrinityConfigEntry
 from .entity import TrinityEntity
@@ -20,6 +23,7 @@ async def async_setup_entry(
             Laden(tablet, "laden"),
             Camerabeweging(tablet, "camerabeweging"),
             CameraActief(tablet, "camera_actief"),
+            CameraWakker(tablet, "camera_wakker"),
             StreamActief(tablet, "stream_actief"),
         ]
     )
@@ -63,6 +67,34 @@ class CameraActief(_CameraEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return self.camera().get("actief")
+
+
+class CameraWakker(_CameraEntity, BinarySensorEntity):
+    """Camera op afroep: is hij wakker? Met tot wanneer, en waardoor (een sensor, live beeld, een actie).
+
+    Alleen beschikbaar als de camera op de tablet op afroep staat.
+    """
+
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(self.camera().get("afroep"))
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.camera().get("wakker")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        camera = self.camera()
+        extra: dict[str, Any] = {}
+        tot = camera.get("wakker_tot")
+        if isinstance(tot, (int, float)) and camera.get("wakker"):
+            extra["tot"] = dt_util.utc_from_timestamp(tot).isoformat()
+        if camera.get("wakker") and camera.get("wakker_door"):
+            extra["door"] = camera["wakker_door"]
+        return extra
 
 
 class StreamActief(_CameraEntity, BinarySensorEntity):

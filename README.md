@@ -24,7 +24,7 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 | Scherm | switch | Scherm aan (Trinity in beeld) of uit. Voor uit is apparaatbeheer op de tablet nodig. |
 | Wekken bij beweging | switch (configuratie) | Uit: bewegingssensoren en de camera zetten het scherm niet meer aan. Camerabeweging blijft gemeld. |
 | Camera | camera | Momentopname van de camera van de tablet; live beeld als op de tablet Geavanceerd › Camerastream aan staat. Alleen als de camera op de tablet aan staat. |
-| Foute code | image | De foto die de tablet maakte bij de laatste foute alarmcode (zie Alarm). Leeg tot de eerste foute code, en na een herstart van HA. |
+| Foute code | image | De foto die de tablet maakte bij de laatste foute alarmcode (zie Alarm). Leeg tot de eerste foute code, en na een herstart van HA. Alleen bij een wandpaneel: alleen dat heeft een alarmscherm. |
 | Helderheid | number | De helderheid die de tablet nu gebruikt. Instellen zet de tablet op een vaste helderheid. |
 | Pagina | select | De pagina die in beeld is; kies een andere om te wisselen. |
 | Rol | sensor | Wandpaneel, achtergrond of smartspeaker |
@@ -33,6 +33,8 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 | Laden | binary_sensor | Of de tablet laadt |
 | Camerabeweging | binary_sensor | Beweging gezien door de camera van de tablet (boven de melddrempel). Alleen als de camera op de tablet aan staat. |
 | Camera actief | binary_sensor (diagnose) | Of de camera nu aan staat: om te kijken (standaard alleen met het scherm uit of gedimd), voor de stream of voor een foto |
+| Camera wakker | binary_sensor | Camera op afroep: of hij wakker is, met `tot` (wanneer hij weer gaat slapen) en `door` (wat hem wekte). Alleen als de camera op de tablet op afroep staat. |
+| Camera herstarten | button (configuratie) | Start de camera van de tablet opnieuw, bijvoorbeeld als het beeld in Frigate wegvalt (zie Camera). |
 | Trinity-app | update | Een nieuwe versie van de app installeren op de tablet. Alleen met een GitHub-token bij de opties (zie Updates). |
 | Stream bekeken | binary_sensor (diagnose) | Of iemand nu naar de stream kijkt (HA zelf, Frigate, VLC), met het aantal kijkers. Alleen als de stream aan staat. |
 | Android-versie, Beveiligingspatch, Laatste herstart, App-versie | sensor (diagnose) | Systeeminformatie, bijvoorbeeld voor een melding na een herstart |
@@ -41,6 +43,7 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 
 - **Trinity: Toon pagina** (`trinity.toon_pagina`): toont een pagina, gekozen op naam of id. De rotatie gaat daarna vanaf die pagina verder.
 - **Trinity: Herlaad pagina** (`trinity.herlaad_pagina`): laadt een pagina opnieuw. Laat je de pagina leeg, dan herlaadt de pagina die nu in beeld is.
+- **Trinity: Camera wekken** (`trinity.camera_wekken`): wekt een camera op afroep voor een aantal minuten (standaard 5). Staat de camera niet op afroep, dan doet het niets.
 
 ```yaml
 action: trinity.toon_pagina
@@ -54,6 +57,28 @@ data:
 Een momentopname vraagt de integratie aan de tablet; die zet de camera daarvoor zo nodig even aan. Een foto van minder dan vijf seconden oud gaat opnieuw mee, zodat een dashboard de camera niet steeds aanzet.
 
 Live beeld komt van de stream van de tablet. Zet die aan in Trinity › Instellingen › Geavanceerd › Camerastream. Daar staat ook het adres met wachtwoord, en een voorbeeld voor Frigate. Zet poort 8554 nooit open naar internet.
+
+### Camera herstarten
+
+Android geeft de camera alleen aan een app die net in beeld was. Na een update, een herstart van de tablet of nadat Android de app heeft gestopt, zet Trinity daarom zelf het scherm een paar seconden aan op de laagste helderheid, start de camera en gaat terug. Met een pincode blijft het toestel op slot. De knop **Camera herstarten** doet hetzelfde op afroep. Daarvoor heeft Trinity op de tablet het recht *Weergeven over andere apps* nodig, en voor het scherm weer uit het recht apparaatbeheer.
+
+### Camera op afroep
+
+Kies in Trinity bij Instellingen › Camera › Wanneer kijken voor **Op afroep**. De camera en de stream slapen dan tot:
+
+- een van de gekozen sensoren in HA aan gaat (PIR, radar, deurcontact). Trinity volgt ze zelf; een automatisering is niet nodig. Kies je er een alarmpaneel bij, dan tellen de sensoren alleen als het alarm in een van de gekozen standen staat (de inloopvertraging en een alarm dat afgaat tellen altijd);
+- je in HA live beeld opent (vijf minuten);
+- een automatisering de actie `trinity.camera_wekken` gebruikt.
+
+Na de laatste melding blijft de camera nog de nalooptijd wakker. Van de melding tot het eerste beeld duurt het 2 tot 4 seconden. Zolang de camera slaapt:
+
+- neemt de stream geen kijkers aan;
+- geeft de entity Camera de laatste foto, zonder de camera te wekken;
+- staat de camera in Frigate uit. Trinity zet hem tijdens het draaien uit en weer aan (via de websocket van Frigate), zonder de config te veranderen.
+
+### Frigate
+
+Frigate decodeert een Trinity-camera zonder hardwareversnelling (`hwaccel_args: []`). De stream is klein, en met de VAAPI-decoder liep ffmpeg met deze streams om de paar minuten vast. Een camera die Trinity eerder toevoegde, krijgt dat één keer alsnog; het geldt na de volgende herstart van Frigate.
 
 ## Alarm
 
