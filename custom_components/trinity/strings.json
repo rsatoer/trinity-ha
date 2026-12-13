@@ -114,6 +114,14 @@
     "image": {
       "foute_code": {
         "name": "Wrong code"
+      },
+      "uitgeschakeld": {
+        "name": "Disarmed",
+        "state_attributes": {
+          "naam": {
+            "name": "By"
+          }
+        }
       }
     },
     "update": {
@@ -169,6 +177,42 @@
           "description": "How long the camera stays awake; 5 if empty."
         }
       }
+    },
+    "zeg": {
+      "name": "Say",
+      "description": "The Trinity tablet speaks a fixed text, with the assistant's voice and visual. No AI is involved.",
+      "fields": {
+        "tablet": {
+          "name": "Tablet",
+          "description": "The Trinity tablet."
+        },
+        "tekst": {
+          "name": "Text",
+          "description": "What the tablet says. Templates are allowed in automations."
+        }
+      }
+    },
+    "vraag": {
+      "name": "Ask Trinity",
+      "description": "The Trinity tablet asks the text as a question to its assistant (Trinity) and speaks the answer, with the visual. Afterwards it listens briefly, so you can reply without the wake word. If the assistant does not respond (an outage, or no answer within 10 seconds), the tablet speaks the backup text instead.",
+      "fields": {
+        "tablet": {
+          "name": "Tablet",
+          "description": "The Trinity tablet."
+        },
+        "tekst": {
+          "name": "Text",
+          "description": "The question or instruction for Trinity. Put real values from your sensors in it with templates, and tell Trinity not to make up other numbers."
+        },
+        "reserve_tekst": {
+          "name": "Backup text",
+          "description": "Spoken as is when the assistant does not respond. Empty: the tablet says nothing then."
+        },
+        "luisteren": {
+          "name": "Listen after the answer",
+          "description": "Listen briefly after the answer, so you can reply without the wake word."
+        }
+      }
     }
   },
   "exceptions": {
@@ -189,6 +233,9 @@
     },
     "stream_uit": {
       "message": "The stream of {naam} is off or the tablet is not connected. Turn on Camera and Stream in the Trinity app first."
+    },
+    "assistent_uit": {
+      "message": "{naam} does not have the assistant turned on. Turn on the assistant module in the Trinity app first."
     }
   },
   "options": {
@@ -198,10 +245,12 @@
         "description": "With a GitHub token, Home Assistant can fetch new versions of the Trinity app and install them on the tablets. Create a fine-grained token on github.com (Settings › Developer settings › Personal access tokens) with only the repository {repo} and the permission Contents: Read-only. Leave the field empty to turn off updates through Home Assistant.",
         "data": {
           "github_token": "GitHub token",
-          "frigate_url": "Frigate address"
+          "frigate_url": "Frigate address",
+          "opnames_dagen": "Keep recordings (days)"
         },
         "data_description": {
-          "frigate_url": "Only needed without the Frigate integration, or to use another address. The host name of the add-on is enough, for example ccab4aaf-frigate-fa (Settings › Add-ons › Frigate › Info, at Hostname); Trinity adds http:// and port 5000. Empty: the address of the Frigate integration."
+          "frigate_url": "Only needed without the Frigate integration, or to use another address. The host name of the add-on is enough, for example ccab4aaf-frigate-fa (Settings › Add-ons › Frigate › Info, at Hostname); Trinity adds http:// and port 5000. Empty: the address of the Frigate integration.",
+          "opnames_dagen": "Photos and clips from the alarm screen are stored in Media (Media › My media › trinity). Older ones are removed every day. 0: keep everything."
         }
       }
     },

@@ -46,3 +46,17 @@ EVENT_FOUTE_CODE = f"{DOMAIN}_foute_code"
 SIGNAAL_FOUTE_CODE = "trinity_foute_code_{}"
 # Zo lang wacht de integratie op de foto bij een foute code.
 FOTO_WACHT = 8.0
+
+# Opnames (foto's en clips) in de mediamap van HA, per tablet in een eigen map onder deze.
+MEDIA_MAP = "trinity"
+# Optie van de hub: opnames na zoveel dagen weghalen (0 = altijd bewaren).
+CONF_OPNAMES_DAGEN = "opnames_dagen"
+OPNAMES_DAGEN = 30
+# Een clip (beeld of geluid) bij een foute code: komt in stukken binnen na het event; zo lang wacht de integratie.
+EVENT_OPNAME = f"{DOMAIN}_opname"
+OPNAME_WACHT = 180.0
+OPNAME_MAX = 64 * 1024 * 1024
+OPNAME_SOORTEN = {"video": ".mp4", "geluid": ".m4a"}
+# Het alarm is op het alarmscherm van een tablet uitgeschakeld: wie (de gebruiker van Alarmo) en de foto.
+EVENT_UITGESCHAKELD = f"{DOMAIN}_uitgeschakeld"
+SIGNAAL_UITGESCHAKELD = "trinity_uitgeschakeld_{}"

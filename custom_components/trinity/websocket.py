@@ -7,7 +7,9 @@ De tablet heeft al een ingelogde verbinding met HA (voor de bewegingssensoren). 
   hierover opdrachten (scherm, helderheid, pagina).
 - ``trinity/staat``: de actuele staat van de tablet, voor de entities.
 - ``trinity/foto``: een momentopname (JPEG, base64) als antwoord op de opdracht ``foto``.
-- ``trinity/gebeurtenis``: iets op de tablet waar HA van moet weten, zoals een foute alarmcode.
+- ``trinity/gebeurtenis``: iets op de tablet waar HA van moet weten: een foute alarmcode, of het alarm
+  is uitgeschakeld op het alarmscherm.
+- ``trinity/opname``: een clip (beeld of geluid) bij een foute code, in stukken, na de gebeurtenis.
 """
 
 from __future__ import annotations
@@ -15,7 +17,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+from datetime import datetime
 import logging
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -27,15 +31,22 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, di
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
+from . import opslag
 from .const import (
     CONF_NAAM,
     CONF_TABLET_ID,
     DOMAIN,
     EVENT_FOUTE_CODE,
+    EVENT_OPNAME,
+    EVENT_UITGESCHAKELD,
     FOTO_WACHT,
+    OPNAME_MAX,
+    OPNAME_SOORTEN,
+    OPNAME_WACHT,
     SIGNAAL_FOUTE_CODE,
+    SIGNAAL_UITGESCHAKELD,
 )
-from .tablets import Tablet, Tablets
+from .tablets import Ontvangst, Tablet, Tablets
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +58,7 @@ def async_registreer(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_staat)
     websocket_api.async_register_command(hass, ws_foto)
     websocket_api.async_register_command(hass, ws_gebeurtenis)
+    websocket_api.async_register_command(hass, ws_opname)
     websocket_api.async_register_command(hass, ws_speakers)
 
 
@@ -167,7 +179,7 @@ def ws_foto(
     {
         vol.Required("type"): "trinity/gebeurtenis",
         vol.Required("tablet_id"): str,
-        vol.Required("soort"): vol.In(["foute_code"]),
+        vol.Required("soort"): vol.In(["foute_code", "uitgeschakeld"]),
         vol.Optional("gegevens", default=dict): dict,
     }
 )
@@ -186,15 +198,50 @@ def ws_gebeurtenis(
         connection.send_error(msg["id"], "not_found", "Tablet is niet gekoppeld")
         return
     gegevens: dict[str, Any] = msg["gegevens"]
+    tijd = dt_util.utcnow()
     verzoek = gegevens.get("verzoek")
     # De foto volgt op dit bericht; nu al klaarzetten, zodat hij niet langs komt voordat we wachten.
     toekomst = tablet.verwacht_foto(hass, verzoek) if isinstance(verzoek, str) and verzoek else None
+    if msg["soort"] == "uitgeschakeld":
+        connection.send_result(msg["id"])
+        entry.async_create_background_task(
+            hass,
+            _uitgeschakeld(hass, tablet, entry.entry_id, gegevens, verzoek, toekomst, tijd, connection.context(msg)),
+            f"{DOMAIN} uitgeschakeld {tablet.naam}",
+        )
+        return
+    # Een clip (beeld of geluid) komt daarna in stukken binnen onder een eigen verzoek.
+    opname = gegevens.get("opname")
+    opname_verzoek = gegevens.get("opname_verzoek")
+    if opname in OPNAME_SOORTEN and isinstance(opname_verzoek, str) and opname_verzoek:
+        _verlopen_weg(tablet)
+        tablet.ontvangsten[opname_verzoek] = Ontvangst(opname, "foute_code", tijd)
+    else:
+        opname = None
     connection.send_result(msg["id"])
     entry.async_create_background_task(
         hass,
-        _foute_code(hass, tablet, entry.entry_id, gegevens, verzoek, toekomst, connection.context(msg)),
+        _foute_code(hass, tablet, entry.entry_id, gegevens, verzoek, toekomst, tijd, opname, connection.context(msg)),
         f"{DOMAIN} foute code {tablet.naam}",
     )
+
+
+async def _wacht_op_foto(
+    tablet: Tablet, verzoek: str | None, toekomst: asyncio.Future[bytes | None] | None
+) -> bytes | None:
+    """Wacht kort op de foto die de tablet na een gebeurtenis stuurt."""
+    if toekomst is None or verzoek is None:
+        return None
+    try:
+        async with asyncio.timeout(FOTO_WACHT):
+            return await toekomst
+    except TimeoutError:
+        _LOGGER.debug("Geen foto van %s bij de gebeurtenis", tablet.naam)
+        return None
+    finally:
+        tablet.fotos.pop(verzoek, None)
+        if not toekomst.done():
+            toekomst.set_result(None)
 
 
 async def _foute_code(
@@ -204,26 +251,20 @@ async def _foute_code(
     gegevens: dict[str, Any],
     verzoek: str | None,
     toekomst: asyncio.Future[bytes | None] | None,
+    tijd: datetime,
+    opname: str | None,
     context: Context,
 ) -> None:
-    """Wacht kort op de foto, bewaar hem voor de image-entity en stuur het event."""
-    foto: bytes | None = None
-    if toekomst is not None and verzoek is not None:
-        try:
-            async with asyncio.timeout(FOTO_WACHT):
-                foto = await toekomst
-        except TimeoutError:
-            _LOGGER.debug("Geen foto van %s bij de foute code", tablet.naam)
-        finally:
-            tablet.fotos.pop(verzoek, None)
-            if not toekomst.done():
-                toekomst.set_result(None)
+    """Wacht kort op de foto, bewaar hem (image-entity en Media) en stuur het event."""
+    foto = await _wacht_op_foto(tablet, verzoek, toekomst)
     image: str | None = None
+    bewaard: opslag.Bewaard | None = None
     if foto:
         tablet.foute_code_foto = foto
         tablet.foute_code_tijd = dt_util.utcnow()
         async_dispatcher_send(hass, SIGNAAL_FOUTE_CODE.format(tablet.tablet_id))
         image = er.async_get(hass).async_get_entity_id("image", DOMAIN, f"{tablet.tablet_id}_foute_code")
+        bewaard = await opslag.bewaar(hass, tablet.naam, tijd, "foute-code", ".jpg", foto)
     apparaat = _zoek_apparaat(dr.async_get(hass), tablet.tablet_id, entry_id)
     te_vaak = gegevens.get("te_vaak") is True
     _LOGGER.info(
@@ -242,6 +283,143 @@ async def _foute_code(
             "max": _getal(gegevens.get("max")),
             "te_vaak": te_vaak,
             "foto": image,
+            "foto_media": bewaard.media if bewaard else None,
+            # Er komt nog een clip (beeld of geluid): dan volgt het event trinity_opname.
+            "opname": opname,
+        },
+        context=context,
+    )
+
+
+async def _uitgeschakeld(
+    hass: HomeAssistant,
+    tablet: Tablet,
+    entry_id: str,
+    gegevens: dict[str, Any],
+    verzoek: str | None,
+    toekomst: asyncio.Future[bytes | None] | None,
+    tijd: datetime,
+    context: Context,
+) -> None:
+    """Het alarm is uitgeschakeld op het alarmscherm: wie (volgens het alarmpaneel), de foto en het event."""
+    foto = await _wacht_op_foto(tablet, verzoek, toekomst)
+    alarm = gegevens["alarm"] if isinstance(gegevens.get("alarm"), str) else None
+    toestand = hass.states.get(alarm) if alarm else None
+    # Alarmo (en andere panelen) zetten in changed_by de naam van de gebruiker bij de code.
+    naam = toestand.attributes.get("changed_by") if toestand else None
+    naam = naam.strip() if isinstance(naam, str) and naam.strip() else None
+    image: str | None = None
+    bewaard: opslag.Bewaard | None = None
+    if foto:
+        tablet.uitgeschakeld_foto = foto
+        tablet.uitgeschakeld_tijd = dt_util.utcnow()
+        tablet.uitgeschakeld_naam = naam
+        async_dispatcher_send(hass, SIGNAAL_UITGESCHAKELD.format(tablet.tablet_id))
+        image = er.async_get(hass).async_get_entity_id("image", DOMAIN, f"{tablet.tablet_id}_uitgeschakeld")
+        bewaard = await opslag.bewaar(hass, tablet.naam, tijd, "uitgeschakeld", ".jpg", foto, naam=naam)
+    apparaat = _zoek_apparaat(dr.async_get(hass), tablet.tablet_id, entry_id)
+    _LOGGER.info("Alarm uitgeschakeld op %s%s", tablet.naam, f" door {naam}" if naam else "")
+    hass.bus.async_fire(
+        EVENT_UITGESCHAKELD,
+        {
+            "device_id": apparaat.id if apparaat else None,
+            "tablet": tablet.naam,
+            "alarm": alarm,
+            "naam": naam,
+            "foto": image,
+            "foto_media": bewaard.media if bewaard else None,
+        },
+        context=context,
+    )
+
+
+@callback
+def _verlopen_weg(tablet: Tablet) -> None:
+    """Clips die te lang op zich laten wachten, vervallen."""
+    nu = time.monotonic()
+    for verzoek, ontvangst in list(tablet.ontvangsten.items()):
+        if nu - ontvangst.begin > OPNAME_WACHT:
+            _LOGGER.debug("Clip %s van %s kwam niet (op tijd) binnen", verzoek, tablet.naam)
+            tablet.ontvangsten.pop(verzoek, None)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "trinity/opname",
+        vol.Required("tablet_id"): str,
+        vol.Required("verzoek"): str,
+        vol.Required("deel"): vol.All(int, vol.Range(min=0)),
+        vol.Required("data"): str,
+        vol.Optional("laatste", default=False): bool,
+    }
+)
+@callback
+def ws_opname(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Een stuk van een clip bij een foute code. Alleen over de eigen verbinding, en alleen als er een verwacht wordt."""
+    tablets: Tablets = hass.data[DOMAIN]
+    tablet = tablets.get(msg["tablet_id"])
+    if tablet is None or tablet.verbinding is not connection:
+        connection.send_error(msg["id"], "not_found", "Tablet is niet via deze verbinding gemeld")
+        return
+    entry = tablets.entry(tablet.tablet_id)
+    _verlopen_weg(tablet)
+    verzoek: str = msg["verzoek"]
+    ontvangst = tablet.ontvangsten.get(verzoek)
+    if entry is None or ontvangst is None:
+        connection.send_error(msg["id"], "not_found", "Geen clip verwacht onder dit verzoek")
+        return
+    if msg["deel"] != ontvangst.volgende:
+        tablet.ontvangsten.pop(verzoek, None)
+        connection.send_error(msg["id"], "invalid_format", f"Stuk {ontvangst.volgende} verwacht, {msg['deel']} gekregen")
+        return
+    try:
+        stuk = base64.b64decode(msg["data"], validate=True)
+    except (binascii.Error, ValueError):
+        tablet.ontvangsten.pop(verzoek, None)
+        connection.send_error(msg["id"], "invalid_format", "Geen geldige base64")
+        return
+    if len(ontvangst.data) + len(stuk) > OPNAME_MAX:
+        tablet.ontvangsten.pop(verzoek, None)
+        connection.send_error(msg["id"], "invalid_format", "Clip te groot")
+        return
+    ontvangst.data.extend(stuk)
+    ontvangst.volgende += 1
+    connection.send_result(msg["id"])
+    if msg["laatste"]:
+        tablet.ontvangsten.pop(verzoek, None)
+        entry.async_create_background_task(
+            hass,
+            _bewaar_opname(hass, tablet, entry.entry_id, ontvangst, connection.context(msg)),
+            f"{DOMAIN} opname {tablet.naam}",
+        )
+
+
+async def _bewaar_opname(
+    hass: HomeAssistant, tablet: Tablet, entry_id: str, ontvangst: Ontvangst, context: Context
+) -> None:
+    """De clip is compleet: in Media zetten en het event trinity_opname sturen."""
+    if not ontvangst.data:
+        return
+    aanleiding = ontvangst.aanleiding.replace("_", "-")
+    bewaard = await opslag.bewaar(
+        hass, tablet.naam, ontvangst.tijd, aanleiding, OPNAME_SOORTEN[ontvangst.soort], bytes(ontvangst.data)
+    )
+    if bewaard is None:
+        return
+    apparaat = _zoek_apparaat(dr.async_get(hass), tablet.tablet_id, entry_id)
+    _LOGGER.info("Clip (%s) van %s bewaard: %s", ontvangst.soort, tablet.naam, bewaard.pad)
+    hass.bus.async_fire(
+        EVENT_OPNAME,
+        {
+            "device_id": apparaat.id if apparaat else None,
+            "tablet": tablet.naam,
+            "aanleiding": ontvangst.aanleiding,
+            "soort": ontvangst.soort,
+            "bestand": bewaard.pad,
+            "media": bewaard.media,
+            "grootte": len(ontvangst.data),
         },
         context=context,
     )

@@ -240,7 +240,7 @@ async def test_opties_frigate_adres(hass: HomeAssistant, aioclient_mock) -> None
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"frigate_url": "frigate.test"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert hub.options == {"frigate_url": "http://frigate.test:5000"}
+    assert hub.options == {"frigate_url": "http://frigate.test:5000", "opnames_dagen": 30}
 
 
 async def test_schakelaar_meteen_beschikbaar(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:

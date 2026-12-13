@@ -11,7 +11,14 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 from homeassistant.helpers.typing import DiscoveryInfoType
 
 from .const import (
@@ -20,9 +27,11 @@ from .const import (
     CONF_FRIGATE_URL,
     CONF_GITHUB_TOKEN,
     CONF_NAAM,
+    CONF_OPNAMES_DAGEN,
     CONF_TABLET_ID,
     DOMAIN,
     HUB_ID,
+    OPNAMES_DAGEN,
     SOORT,
     SOORT_HUB,
     SOORT_TABLET,
@@ -98,7 +107,8 @@ class TrinityConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class TrinityOpties(OptionsFlow):
-    """Opties van de integratie: het GitHub-token voor updates van de app, en eventueel het adres van Frigate."""
+    """Opties van de integratie: het GitHub-token voor updates van de app, eventueel het adres van Frigate,
+    en hoe lang opnames van het alarmscherm (in Media) bewaard blijven."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -129,6 +139,7 @@ class TrinityOpties(OptionsFlow):
                     data[CONF_GITHUB_TOKEN] = token
                 if frigate:
                     data[CONF_FRIGATE_URL] = frigate
+                data[CONF_OPNAMES_DAGEN] = int(user_input.get(CONF_OPNAMES_DAGEN, OPNAMES_DAGEN))
                 return self.async_create_entry(data=data)
         opties = self.config_entry.options
         schema = vol.Schema(
@@ -139,6 +150,11 @@ class TrinityOpties(OptionsFlow):
                 vol.Optional(
                     CONF_FRIGATE_URL, description={"suggested_value": opties.get(CONF_FRIGATE_URL, "")}
                 ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+                vol.Required(
+                    CONF_OPNAMES_DAGEN, default=int(opties.get(CONF_OPNAMES_DAGEN, OPNAMES_DAGEN))
+                ): NumberSelector(
+                    NumberSelectorConfig(min=0, max=3650, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="d")
+                ),
             }
         )
         return self.async_show_form(

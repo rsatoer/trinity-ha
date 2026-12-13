@@ -24,7 +24,8 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 | Scherm | switch | Scherm aan (Trinity in beeld) of uit. Voor uit is apparaatbeheer op de tablet nodig. |
 | Wekken bij beweging | switch (configuratie) | Uit: bewegingssensoren en de camera zetten het scherm niet meer aan. Camerabeweging blijft gemeld. |
 | Camera | camera | Momentopname van de camera van de tablet; live beeld als op de tablet Geavanceerd › Camerastream aan staat. Alleen als de camera op de tablet aan staat. |
-| Foute code | image | De foto die de tablet maakte bij de laatste foute alarmcode (zie Alarm). Leeg tot de eerste foute code, en na een herstart van HA. Alleen bij een wandpaneel: alleen dat heeft een alarmscherm. |
+| Foute code | image | De foto die de tablet maakte bij de laatste foute alarmcode (zie Alarm). Na een herstart van HA de laatste uit Media. Alleen bij een wandpaneel: alleen dat heeft een alarmscherm. |
+| Uitgeschakeld | image | De foto bij het laatste uitschakelen op het alarmscherm, met in `naam` wie het deed (zie Alarm). Alleen bij een wandpaneel. |
 | Helderheid | number | De helderheid die de tablet nu gebruikt. Instellen zet de tablet op een vaste helderheid. |
 | Pagina | select | De pagina die in beeld is; kies een andere om te wisselen. |
 | Rol | sensor | Wandpaneel, achtergrond of smartspeaker |
@@ -44,6 +45,8 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 - **Trinity: Toon pagina** (`trinity.toon_pagina`): toont een pagina, gekozen op naam of id. De rotatie gaat daarna vanaf die pagina verder.
 - **Trinity: Herlaad pagina** (`trinity.herlaad_pagina`): laadt een pagina opnieuw. Laat je de pagina leeg, dan herlaadt de pagina die nu in beeld is.
 - **Trinity: Camera wekken** (`trinity.camera_wekken`): wekt een camera op afroep voor een aantal minuten (standaard 5). Staat de camera niet op afroep, dan doet het niets.
+- **Trinity: Zeg** (`trinity.zeg`): de tablet spreekt een vaste tekst uit, met de stem en de visual van de assistent. Zie Assistent.
+- **Trinity: Vraag aan Trinity** (`trinity.vraag`): de tablet stelt een tekst als vraag aan Trinity en spreekt het antwoord uit. Zie Assistent.
 
 ```yaml
 action: trinity.toon_pagina
@@ -94,6 +97,8 @@ Bij een foute code stuurt de tablet een gebeurtenis naar deze integratie en, met
 | `poging`, `max` | De hoeveelste foute code dit is, en na hoeveel het alarm afgaat (0 = nooit) |
 | `te_vaak` | `true` als het alarm daardoor nu afgaat |
 | `foto` | De image-entity met de foto, of `null` als er geen foto is |
+| `foto_media` | De foto in Media (`media-source://…`), of `null` |
+| `opname` | `video` of `geluid` als er nog een clip volgt (event `trinity_opname`), anders `null` |
 
 Een pushmelding met de foto:
 
@@ -109,6 +114,61 @@ actions:
         Poging {{ trigger.event.data.poging }}{% if trigger.event.data.te_vaak %}: het alarm gaat af{% endif %}
       data:
         image: "{{ '/api/image_proxy/' ~ trigger.event.data.foto if trigger.event.data.foto else '' }}"
+```
+
+### Opnames in Media
+
+In Trinity (Geavanceerd › Koppelingen › Alarm) kies je wat de tablet vastlegt bij een foute code: een foto, beeld, beeld en geluid, of alleen geluid. Er gaat altijd een foto mee. Een clip duurt standaard tien seconden en begint, als de camera al aan staat, een paar seconden vóór de foute code. Beeld kan alleen met de camerastream aan (Geavanceerd › Camerastream).
+
+Alles komt in de mediamap van HA, per tablet: HA › Media › My media › trinity › (tablet). De bestanden heten naar de tijd, bijvoorbeeld `2026-12-13_15-31-05_foute-code.mp4`. In de opties van Trinity (Instellingen › Apparaten en diensten › Trinity › Configureren) staat hoe lang ze bewaard blijven: standaard 30 dagen, 0 is altijd.
+
+Is een clip binnen, dan volgt het event `trinity_opname` met `device_id`, `tablet`, `aanleiding` (`foute_code`), `soort` (`video` of `geluid`), `bestand` (het pad), `media` (`media-source://…`) en `grootte` (bytes).
+
+### Uitschakelen op het alarmscherm
+
+Wordt het alarm op het alarmscherm uitgeschakeld, dan stuurt de tablet het event `trinity_uitgeschakeld`. Staat "Foto bij uitschakelen" aan, dan maakt hij er een foto bij; die komt in de entity **Uitgeschakeld** en in Media, met de naam erbij (`…_uitgeschakeld_Salina.jpg`). De naam is die van de gebruiker bij de code in het alarmpaneel (`changed_by` van Alarmo).
+
+| Veld | Wat |
+| --- | --- |
+| `device_id`, `tablet` | Het apparaat en de naam van de tablet |
+| `alarm` | Het alarmpaneel |
+| `naam` | Wie uitschakelde (de gebruiker in Alarmo), of `null` |
+| `foto`, `foto_media` | De image-entity en de foto in Media, of `null` |
+
+## Assistent: Trinity laten praten
+
+Met `trinity.zeg` en `trinity.vraag` laat een automation de tablet praten, met de visual erbij. Het antwoord klinkt waar Trinity het ook anders laat klinken (op de tablet of een speaker, zie hieronder). Loopt er al een gesprek, dan slaat de tablet de opdracht over.
+
+- `trinity.zeg`: een vaste tekst, uitgesproken met de stem van de assistent. Geen AI.
+- `trinity.vraag`: de tekst gaat als vraag naar Trinity. Daarna luistert de tablet even (`luisteren`, standaard aan), zodat je zonder wekwoord kunt reageren; dat is hetzelfde gesprek. Reageert de assistent niet (een storing, of geen antwoord binnen tien seconden), dan spreekt de tablet `reserve_tekst` uit, met de visual van het alternatief. Zonder `reserve_tekst` zegt hij dan niets.
+
+Geef Trinity alleen echte waarden mee, uit je sensoren, en zeg erbij dat hij geen andere getallen mag verzinnen. Een begroeting bij het uitschakelen:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: alarm_control_panel.alarmo
+    to: disarmed
+actions:
+  - action: weather.get_forecasts
+    target:
+      entity_id: weather.buienradar
+    data:
+      type: daily
+    response_variable: weer
+  - variables:
+      wie: "{{ trigger.to_state.attributes.changed_by }}"
+      dag: "{{ weer['weather.buienradar'].forecast[0] }}"
+      weer_tekst: >-
+        nu {{ state_attr('weather.buienradar', 'temperature') | round(0) | int }} graden,
+        vandaag tussen {{ dag.templow | round(0) | int }} en {{ dag.temperature | round(0) | int }} graden
+  - action: trinity.vraag
+    data:
+      tablet: <apparaat-id van de tablet>
+      tekst: >-
+        {{ wie }} heeft net het alarm uitgeschakeld. Begroet {{ wie }} kort.
+        Gebruik alleen deze gegevens en verzin geen andere getallen. Weer: {{ weer_tekst }}.
+      reserve_tekst: "Hallo {{ wie }}. Het is {{ weer_tekst }}."
 ```
 
 ## Assistent: antwoord op een speaker

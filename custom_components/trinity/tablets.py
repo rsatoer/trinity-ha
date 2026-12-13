@@ -33,6 +33,18 @@ def stream_url(stream: dict[str, Any]) -> str | None:
 
 
 @dataclass
+class Ontvangst:
+    """Een clip (beeld of geluid) die in stukken van de tablet binnenkomt."""
+
+    soort: str
+    aanleiding: str
+    tijd: datetime
+    begin: float = field(default_factory=time.monotonic)
+    data: bytearray = field(default_factory=bytearray)
+    volgende: int = 0
+
+
+@dataclass
 class Tablet:
     """Eén tablet, gekoppeld of nog niet."""
 
@@ -57,6 +69,12 @@ class Tablet:
     # Alarm: de foto van de laatste foute code (voor de image-entity) en wanneer die gemaakt is.
     foute_code_foto: bytes | None = None
     foute_code_tijd: datetime | None = None
+    # Alarm: de foto bij het laatste uitschakelen op het alarmscherm, wanneer, en wie (de gebruiker van Alarmo).
+    uitgeschakeld_foto: bytes | None = None
+    uitgeschakeld_tijd: datetime | None = None
+    uitgeschakeld_naam: str | None = None
+    # Clips die nog binnenkomen, per verzoek.
+    ontvangsten: dict[str, Ontvangst] = field(default_factory=dict)
     # Camera op afroep: wat Trinity Frigate het laatst vroeg (camera aan of uit), en wanneer.
     frigate_aan: bool | None = None
     frigate_aan_tijd: float = 0.0
@@ -78,6 +96,12 @@ class Tablet:
         """Wandpaneel? None zolang de tablet zijn rol nog niet meldde (bijvoorbeeld net na een herstart van HA)."""
         rol = self.staat.get("rol")
         return None if rol is None else rol == "kiosk"
+
+    @property
+    def assistent_aan(self) -> bool | None:
+        """Heeft de tablet de assistent (Trinity) aan? None als de app het (nog) niet meldt."""
+        waarde = self.staat.get("assistent")
+        return waarde if isinstance(waarde, bool) else None
 
     @property
     def verbonden(self) -> bool:

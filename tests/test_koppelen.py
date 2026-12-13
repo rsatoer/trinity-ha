@@ -349,14 +349,14 @@ async def test_opties_token(hass: HomeAssistant, aioclient_mock) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"github_token": " goed "})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert hub.options == {"github_token": "goed"}
+    assert hub.options == {"github_token": "goed", "opnames_dagen": 30}
 
     # Leeg: updates via HA weer uit.
     result = await hass.config_entries.options.async_init(hub.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"github_token": ""})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert hub.options == {}
+    assert hub.options == {"opnames_dagen": 30}
 
 
 async def test_update_naar_tablet(

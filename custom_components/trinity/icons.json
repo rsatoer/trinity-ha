@@ -72,6 +72,9 @@
     "image": {
       "foute_code": {
         "default": "mdi:shield-alert"
+      },
+      "uitgeschakeld": {
+        "default": "mdi:shield-home"
       }
     },
     "button": {
@@ -89,6 +92,12 @@
     },
     "camera_wekken": {
       "service": "mdi:cctv"
+    },
+    "zeg": {
+      "service": "mdi:account-voice"
+    },
+    "vraag": {
+      "service": "mdi:chat-question"
     }
   }
 }
