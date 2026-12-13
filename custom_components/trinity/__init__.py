@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from functools import partial
 import logging
 
@@ -10,15 +11,18 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
-from . import diensten, frigate, websocket
+from . import diensten, frigate, opslag, websocket
 from .const import (
     CONF_FRIGATE,
     CONF_GITHUB_TOKEN,
     CONF_NAAM,
+    CONF_OPNAMES_DAGEN,
     CONF_TABLET_ID,
     DOMAIN,
+    OPNAMES_DAGEN,
     SIGNAAL_FRIGATE,
     SIGNAAL_RELEASES,
     SIGNAAL_TABLET,
@@ -60,6 +64,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrinityConfigEntry) -> b
     """Een koppeling laden. De ontvangst (hub) heeft zelf geen apparaten, wel de updates van de app."""
     if entry.data.get(SOORT) != SOORT_TABLET:
         await _start_releases(hass, entry)
+        _start_opruimen(hass, entry)
         # Na het opslaan van de opties (adres van Frigate) meteen zichtbaar bij de schakelaars.
         async_dispatcher_send(hass, SIGNAAL_FRIGATE)
         return True
@@ -103,6 +108,19 @@ async def _start_releases(hass: HomeAssistant, entry: ConfigEntry) -> None:
     # Niet blijven hangen als GitHub even weg is: de update-entities tonen dan nog niets.
     await releases.async_refresh()
     async_dispatcher_send(hass, SIGNAAL_RELEASES)
+
+
+def _start_opruimen(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Oude opnames (foto's en clips in Media) elke dag opruimen, als dat in de opties staat."""
+    dagen = int(entry.options.get(CONF_OPNAMES_DAGEN, OPNAMES_DAGEN))
+    if dagen <= 0:
+        return
+
+    async def ruim(_nu: datetime | None = None) -> None:
+        await opslag.ruim_op(hass, dagen)
+
+    entry.async_on_unload(async_track_time_interval(hass, ruim, timedelta(hours=24)))
+    entry.async_create_background_task(hass, ruim(), f"{DOMAIN} opnames opruimen")
 
 
 async def _opties_gewijzigd(hass: HomeAssistant, entry: ConfigEntry) -> None:

@@ -114,6 +114,14 @@
     "image": {
       "foute_code": {
         "name": "Foute code"
+      },
+      "uitgeschakeld": {
+        "name": "Uitgeschakeld",
+        "state_attributes": {
+          "naam": {
+            "name": "Door"
+          }
+        }
       }
     },
     "update": {
@@ -169,6 +177,42 @@
           "description": "Hoe lang de camera wakker blijft; leeg is 5."
         }
       }
+    },
+    "zeg": {
+      "name": "Zeg",
+      "description": "De Trinity-tablet spreekt een vaste tekst uit, met de stem en de visual van de assistent. Er komt geen AI aan te pas.",
+      "fields": {
+        "tablet": {
+          "name": "Tablet",
+          "description": "De Trinity-tablet."
+        },
+        "tekst": {
+          "name": "Tekst",
+          "description": "Wat de tablet zegt. In automations mag je templates gebruiken."
+        }
+      }
+    },
+    "vraag": {
+      "name": "Vraag aan Trinity",
+      "description": "De Trinity-tablet stelt de tekst als vraag aan zijn assistent (Trinity) en spreekt het antwoord uit, met de visual. Daarna luistert hij even, zodat je zonder wekwoord kunt reageren. Reageert de assistent niet (een storing, of geen antwoord binnen 10 seconden), dan spreekt de tablet de reservetekst uit.",
+      "fields": {
+        "tablet": {
+          "name": "Tablet",
+          "description": "De Trinity-tablet."
+        },
+        "tekst": {
+          "name": "Tekst",
+          "description": "De vraag of opdracht voor Trinity. Zet er met templates echte waarden van je sensoren in, en zeg dat Trinity geen andere getallen mag verzinnen."
+        },
+        "reserve_tekst": {
+          "name": "Reservetekst",
+          "description": "Wordt letterlijk uitgesproken als de assistent niet reageert. Leeg: de tablet zegt dan niets."
+        },
+        "luisteren": {
+          "name": "Luisteren na het antwoord",
+          "description": "Na het antwoord even luisteren, zodat je zonder wekwoord kunt reageren."
+        }
+      }
     }
   },
   "exceptions": {
@@ -189,6 +233,9 @@
     },
     "stream_uit": {
       "message": "De stream van {naam} staat uit of de tablet is niet verbonden. Zet in de Trinity-app eerst Camera en Stream aan."
+    },
+    "assistent_uit": {
+      "message": "{naam} heeft de assistent niet aan. Zet eerst de module Assistent aan in de Trinity-app."
     }
   },
   "options": {
@@ -198,10 +245,12 @@
         "description": "Met een GitHub-token kan Home Assistant nieuwe versies van de Trinity-app ophalen en op de tablets installeren. Maak op github.com een fine-grained token (Settings › Developer settings › Personal access tokens) met alleen de repo {repo} en de rechten Contents: Read-only. Laat het veld leeg om updates via Home Assistant uit te zetten.",
         "data": {
           "github_token": "GitHub-token",
-          "frigate_url": "Adres van Frigate"
+          "frigate_url": "Adres van Frigate",
+          "opnames_dagen": "Opnames bewaren (dagen)"
         },
         "data_description": {
-          "frigate_url": "Alleen nodig zonder de Frigate-integratie, of voor een ander adres. De hostnaam van de add-on is genoeg, bijvoorbeeld ccab4aaf-frigate-fa (Instellingen › Add-ons › Frigate › Info, bij Hostname); Trinity zet er http:// en poort 5000 bij. Leeg: het adres van de Frigate-integratie."
+          "frigate_url": "Alleen nodig zonder de Frigate-integratie, of voor een ander adres. De hostnaam van de add-on is genoeg, bijvoorbeeld ccab4aaf-frigate-fa (Instellingen › Add-ons › Frigate › Info, bij Hostname); Trinity zet er http:// en poort 5000 bij. Leeg: het adres van de Frigate-integratie.",
+          "opnames_dagen": "Foto's en clips van het alarmscherm staan in Media (Media › My media › trinity). Oudere worden elke dag weggehaald. 0: alles bewaren."
         }
       }
     },

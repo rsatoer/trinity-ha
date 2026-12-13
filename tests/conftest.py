@@ -18,3 +18,10 @@ async def camera_vooraf(hass: HomeAssistant) -> None:
     """Camera en image vóór de testverbinding laden: daarna kunnen ze geen webadressen meer toevoegen."""
     assert await async_setup_component(hass, "camera", {})
     assert await async_setup_component(hass, "image", {})
+
+
+@pytest.fixture(autouse=True)
+def mediamap(hass: HomeAssistant, tmp_path):
+    """Opnames gaan in een eigen tijdelijke mediamap, niet in de testconfiguratie."""
+    hass.config.media_dirs = {"local": str(tmp_path / "media")}
+    return tmp_path / "media"

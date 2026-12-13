@@ -38,3 +38,42 @@ camera_wekken:
           min: 1
           max: 120
           unit_of_measurement: min
+
+zeg:
+  fields:
+    tablet:
+      required: true
+      selector:
+        device:
+          integration: trinity
+    tekst:
+      required: true
+      example: "Het alarm gaat over één minuut aan."
+      selector:
+        text:
+          multiline: true
+
+vraag:
+  fields:
+    tablet:
+      required: true
+      selector:
+        device:
+          integration: trinity
+    tekst:
+      required: true
+      example: "Salina heeft net het alarm uitgeschakeld. Begroet haar kort en vriendelijk."
+      selector:
+        text:
+          multiline: true
+    reserve_tekst:
+      required: false
+      example: "Goedemiddag Salina. Het is bewolkt, vandaag tussen 6 en 10 graden."
+      selector:
+        text:
+          multiline: true
+    luisteren:
+      required: false
+      default: true
+      selector:
+        boolean:
