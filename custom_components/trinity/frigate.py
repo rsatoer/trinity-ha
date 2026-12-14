@@ -40,6 +40,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
     CONF_FRIGATE,
@@ -50,6 +51,7 @@ from .const import (
     CONF_FRIGATE_UIT,
     CONF_FRIGATE_URL,
     DOMAIN,
+    SIGNAAL_FRIGATE,
     SOORT,
     SOORT_HUB,
 )
@@ -482,6 +484,8 @@ async def _geluid(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet, aan: 
                     "met" if aan else "zonder",
                 )
             hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FRIGATE_GELUID: aan})
+        # De schakelaar Frigate laat zien hoe het nu staat.
+        async_dispatcher_send(hass, SIGNAAL_FRIGATE)
     except FrigateFout as err:
         _LOGGER.warning("Opnemen %s geluid instellen voor %s in Frigate mislukt: %s", "met" if aan else "zonder", naam, err)
     finally:
