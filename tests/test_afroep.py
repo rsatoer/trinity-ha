@@ -214,3 +214,62 @@ async def test_foto_jpeg_blijft(hass: HomeAssistant, hass_ws_client) -> None:
     tablet.laatste_foto_tijd -= 60
     async with asyncio.timeout(2):
         assert (await camera.async_get_image(hass, cam)).content == jpeg
+
+
+async def test_frigate_geluid_volgt_de_stream(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+    """Geluid in de stream aan: Frigate neemt met geluid op; uit: weer zonder. Eén keer per wijziging."""
+    _frigate_integratie(hass)
+    client, entry = await _koppel(hass, hass_ws_client)
+    hass.config_entries.async_update_entry(
+        entry, options={"frigate": NAAM, "frigate_bron": vingerafdruk(BRON), "frigate_hwaccel": True}
+    )
+    zonder = {"ffmpeg": {"hwaccel_args": [], "output_args": {"record": "preset-record-generic"}}}
+    _frigate_api(aioclient_mock, {"cameras": {NAAM: zonder}, "go2rtc": {"streams": {NAAM: [BRON]}}})
+
+    await _staat(client, 2, {**STAAT, "stream": {**STREAM, "geluid": True}})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    zet = [c[2] for c in _aanroepen(aioclient_mock, "PUT", "config/set")]
+    assert zet == [
+        {
+            "requires_restart": 0,
+            "config_data": {
+                "cameras": {NAAM: {"ffmpeg": {"output_args": {"record": "preset-record-generic-audio-copy"}}}}
+            },
+        }
+    ]
+    assert entry.options["frigate_geluid"] is True
+    assert hass.states.get(_entity(hass, "switch", "frigate")).attributes["geluid"] is True
+
+    # Dezelfde staat nog eens: niets nieuws naar Frigate.
+    aioclient_mock.mock_calls.clear()
+    await _staat(client, 3, {**STAAT, "stream": {**STREAM, "geluid": True}, "batterij": 80})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _aanroepen(aioclient_mock, "PUT", "config/set") == []
+
+    # Geluid uit: weer opnemen zonder geluid.
+    met = {"ffmpeg": {"hwaccel_args": [], "output_args": {"record": "preset-record-generic-audio-copy"}}}
+    _frigate_api(aioclient_mock, {"cameras": {NAAM: met}, "go2rtc": {"streams": {NAAM: [BRON]}}})
+    await _staat(client, 4, {**STAAT, "stream": {**STREAM, "geluid": False}})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    zet = [c[2] for c in _aanroepen(aioclient_mock, "PUT", "config/set")]
+    assert zet == [
+        {
+            "requires_restart": 0,
+            "config_data": {"cameras": {NAAM: {"ffmpeg": {"output_args": {"record": "preset-record-generic"}}}}},
+        }
+    ]
+    assert entry.options["frigate_geluid"] is False
+
+
+async def test_frigate_geluid_oude_app(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+    """Een app die geen geluid meldt: Trinity laat de opname in Frigate zoals hij is."""
+    _frigate_integratie(hass)
+    client, entry = await _koppel(hass, hass_ws_client)
+    hass.config_entries.async_update_entry(
+        entry, options={"frigate": NAAM, "frigate_bron": vingerafdruk(BRON), "frigate_hwaccel": True}
+    )
+    _frigate_api(aioclient_mock, {"cameras": {NAAM: {}}, "go2rtc": {"streams": {NAAM: [BRON]}}})
+    await _staat(client, 2, {**STAAT, "stream": STREAM})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _aanroepen(aioclient_mock, "PUT", "config/set") == []
+    assert "frigate_geluid" not in entry.options

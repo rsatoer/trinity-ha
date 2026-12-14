@@ -11,7 +11,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import TrinityConfigEntry, frigate
-from .const import CONF_FRIGATE, CONF_FRIGATE_MAAT, SIGNAAL_FRIGATE
+from .const import CONF_FRIGATE, CONF_FRIGATE_GELUID, CONF_FRIGATE_MAAT, SIGNAAL_FRIGATE
 from .entity import TrinityEntity
 from .tablets import Tablet
 
@@ -98,6 +98,8 @@ class FrigateSchakelaar(TrinityEntity, SwitchEntity):
             attr["detectiemaat"] = maat
         if nu := frigate.streammaat(self._tablet):
             attr["streammaat"] = f"{nu[0]}x{nu[1]}"
+        if self._entry.options.get(CONF_FRIGATE):
+            attr["geluid"] = bool(self._entry.options.get(CONF_FRIGATE_GELUID))
         if self._tablet.frigate_fout:
             attr["fout"] = self._tablet.frigate_fout
         return attr

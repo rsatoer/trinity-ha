@@ -277,3 +277,18 @@ async def test_naam_van_iemand_anders(hass: HomeAssistant, hass_ws_client, aiocl
     # Zonder meting geen detectiemaat: dan meet Frigate zelf.
     camera = _aanroepen(aioclient_mock, "PUT", "config/set")[1][2]["config_data"]["cameras"][f"{NAAM}_2"]
     assert "detect" not in camera
+
+
+async def test_toevoegen_met_geluid(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+    """Heeft de stream geluid, dan neemt de nieuwe camera in Frigate meteen met geluid op."""
+    _frigate_integratie(hass)
+    client, entry = await _koppel(hass, hass_ws_client)
+    await _staat(client, 2, {**STAAT, "stream": {**STREAM, "geluid": True}})
+    await hass.async_block_till_done()
+    _frigate_api(aioclient_mock, {"cameras": {}, "go2rtc": {"streams": {}}})
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "switch", "frigate")}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    zet = [c[2] for c in _aanroepen(aioclient_mock, "PUT", "config/set")]
+    camera = zet[1]["config_data"]["cameras"][NAAM]
+    assert camera["ffmpeg"]["output_args"] == {"record": "preset-record-generic-audio-copy"}
+    assert entry.options["frigate_geluid"] is True

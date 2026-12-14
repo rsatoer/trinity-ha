@@ -13,6 +13,10 @@ het verschil.
 Frigate decodeert een Trinity-camera zonder hardwareversnelling (``hwaccel_args: []``): de stream is
 klein, en de VAAPI-decoder liet ffmpeg met deze streams om de paar minuten vastlopen.
 
+Heeft de tablet geluid in de stream (AAC), dan neemt Frigate met geluid op
+(``output_args.record: preset-record-generic-audio-copy``); anders zonder. Dat geldt na de volgende
+herstart van Frigate.
+
 Staat de camera op afroep, dan zet Trinity hem in Frigate uit terwijl hij slaapt en weer aan als hij
 wakker wordt. Dat gaat tijdens het draaien (het commando ``<camera>/enabled/set`` over de websocket
 van Frigate), zonder de config te wijzigen.
@@ -40,6 +44,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import (
     CONF_FRIGATE,
     CONF_FRIGATE_BRON,
+    CONF_FRIGATE_GELUID,
     CONF_FRIGATE_HWACCEL,
     CONF_FRIGATE_MAAT,
     CONF_FRIGATE_UIT,
@@ -63,6 +68,9 @@ OPNIEUW_UIT = 600
 BEVESTIGING = 3
 # Frigate decodeert Trinity-camera's zonder hardwareversnelling.
 GEEN_HWACCEL: list[str] = []
+# Opnemen met het geluid uit de stream (AAC, gekopieerd), of zonder geluid (de standaard van Frigate).
+OPNAME_MET_GELUID = "preset-record-generic-audio-copy"
+OPNAME_ZONDER_GELUID = "preset-record-generic"
 
 
 class FrigateFout(HomeAssistantError):
@@ -331,6 +339,8 @@ async def async_toevoegen(hass: HomeAssistant, entry: ConfigEntry, tablet: Table
                     },
                     "live": {"streams": {"Trinity": naam}},
                 }
+                if tablet.stream_geluid:
+                    camera["ffmpeg"]["output_args"] = {"record": OPNAME_MET_GELUID}
                 if gemeten:
                     maat = detectiemaat(*gemeten)
                     camera["detect"] = {"width": maat[0], "height": maat[1]}
@@ -346,8 +356,11 @@ async def async_toevoegen(hass: HomeAssistant, entry: ConfigEntry, tablet: Table
         # Zelf toegevoegd: zonder hardwareversnelling. Een camera die er al stond, krijgt dat bij de volgende staat.
         if nieuw:
             opties[CONF_FRIGATE_HWACCEL] = True
+            if tablet.stream_geluid:
+                opties[CONF_FRIGATE_GELUID] = True
         else:
             opties.pop(CONF_FRIGATE_HWACCEL, None)
+            opties.pop(CONF_FRIGATE_GELUID, None)
         if maat:
             opties[CONF_FRIGATE_MAAT] = f"{maat[0]}x{maat[1]}"
         hass.config_entries.async_update_entry(entry, options=opties)
@@ -388,7 +401,15 @@ async def async_verwijderen(
             opties = {
                 k: v
                 for k, v in entry.options.items()
-                if k not in (CONF_FRIGATE, CONF_FRIGATE_BRON, CONF_FRIGATE_MAAT, CONF_FRIGATE_HWACCEL, CONF_FRIGATE_UIT)
+                if k
+                not in (
+                    CONF_FRIGATE,
+                    CONF_FRIGATE_BRON,
+                    CONF_FRIGATE_MAAT,
+                    CONF_FRIGATE_HWACCEL,
+                    CONF_FRIGATE_UIT,
+                    CONF_FRIGATE_GELUID,
+                )
             }
             hass.config_entries.async_update_entry(entry, options=opties)
     _LOGGER.info("Camera %s uit Frigate gehaald", naam)
@@ -440,6 +461,33 @@ async def _hwaccel_uit(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) 
         tablet.frigate_hwaccel_bezig = False
 
 
+async def _geluid(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet, aan: bool) -> None:
+    """Opnemen met of zonder geluid, zoals de stream van de tablet nu is (geldt na een herstart van Frigate)."""
+    naam = entry.options.get(CONF_FRIGATE)
+    if not naam:
+        return
+    try:
+        api = _api(hass)
+        async with tablet.frigate_slot:
+            camera = ((await api.config()).get("cameras") or {}).get(naam)
+            if camera is None:
+                return
+            gewenst = OPNAME_MET_GELUID if aan else OPNAME_ZONDER_GELUID
+            huidig = ((camera.get("ffmpeg") or {}).get("output_args") or {}).get("record")
+            if huidig != gewenst:
+                await api.zet({"cameras": {naam: {"ffmpeg": {"output_args": {"record": gewenst}}}}})
+                _LOGGER.info(
+                    "Frigate: %s neemt voortaan %s geluid op (na de volgende herstart van Frigate)",
+                    naam,
+                    "met" if aan else "zonder",
+                )
+            hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FRIGATE_GELUID: aan})
+    except FrigateFout as err:
+        _LOGGER.warning("Opnemen %s geluid instellen voor %s in Frigate mislukt: %s", "met" if aan else "zonder", naam, err)
+    finally:
+        tablet.frigate_geluid_bezig = False
+
+
 async def _zet_aan(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet, aan: bool) -> None:
     """De camera in Frigate aan of uit, tijdens het draaien (camera op afroep)."""
     naam = entry.options.get(CONF_FRIGATE)
@@ -477,6 +525,16 @@ def volg(hass: HomeAssistant, entry: ConfigEntry, tablet: Tablet) -> None:
     if not entry.options.get(CONF_FRIGATE_HWACCEL) and not tablet.frigate_hwaccel_bezig and tablet.verbonden:
         tablet.frigate_hwaccel_bezig = True
         entry.async_create_background_task(hass, _hwaccel_uit(hass, entry, tablet), "trinity_frigate_hwaccel")
+    # Geluid in de stream aan of uit gezet: Frigate neemt dan met of zonder geluid op.
+    geluid = tablet.stream_geluid
+    if (
+        geluid is not None
+        and geluid != bool(entry.options.get(CONF_FRIGATE_GELUID))
+        and not tablet.frigate_geluid_bezig
+        and tablet.verbonden
+    ):
+        tablet.frigate_geluid_bezig = True
+        entry.async_create_background_task(hass, _geluid(hass, entry, tablet, geluid), "trinity_frigate_geluid")
     # Camera op afroep: in Frigate uit terwijl hij slaapt, anders aan. Uit nog eens na een tijdje (Frigate kan herstart
     # zijn). Zonder afroep alleen terug aan als Trinity hem uitzette; een camera die je zelf uitzette blijft uit.
     beheerd = tablet.camera_afroep or bool(entry.options.get(CONF_FRIGATE_UIT))
