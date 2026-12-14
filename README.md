@@ -83,6 +83,8 @@ Na de laatste melding blijft de camera nog de nalooptijd wakker. Van de melding 
 
 Frigate decodeert een Trinity-camera zonder hardwareversnelling (`hwaccel_args: []`). De stream is klein, en met de VAAPI-decoder liep ffmpeg met deze streams om de paar minuten vast. Een camera die Trinity eerder toevoegde, krijgt dat één keer alsnog; het geldt na de volgende herstart van Frigate.
 
+**Geluid.** Staat in Trinity › Instellingen › Geavanceerd › Camerastream "Geluid in de stream" aan, dan heeft de stream een tweede spoor met het geluid van de microfoon (AAC, 16 kHz mono). Trinity zet de camera in Frigate dan op opnemen met geluid (`output_args.record: preset-record-generic-audio-copy`), en weer terug als je het uitzet. Dat geldt na de volgende herstart van Frigate. De schakelaar Frigate laat in `geluid` zien hoe het nu staat.
+
 ## Alarm
 
 Staat in Trinity bij Geavanceerd › Koppelingen een alarmpaneel ingesteld (bijvoorbeeld Alarmo), dan toont het wandpaneel zolang het alarm aan staat alleen een toetsenblok. De code gaat naar Home Assistant; het alarmpaneel controleert hem, de tablet kent hem niet. Zet in Alarmo daarom een code verplicht bij uitschakelen.

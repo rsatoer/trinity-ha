@@ -79,6 +79,7 @@ class Tablet:
     frigate_aan: bool | None = None
     frigate_aan_tijd: float = 0.0
     frigate_hwaccel_bezig: bool = False
+    frigate_geluid_bezig: bool = False
 
     @property
     def camera_afroep(self) -> bool:
@@ -96,6 +97,12 @@ class Tablet:
         """Wandpaneel? None zolang de tablet zijn rol nog niet meldde (bijvoorbeeld net na een herstart van HA)."""
         rol = self.staat.get("rol")
         return None if rol is None else rol == "kiosk"
+
+    @property
+    def stream_geluid(self) -> bool | None:
+        """Heeft de stream geluid (gekozen in de app, en de microfoon mag)? None als de app het niet meldt."""
+        waarde = (self.staat.get("stream") or {}).get("geluid")
+        return waarde if isinstance(waarde, bool) else None
 
     @property
     def assistent_aan(self) -> bool | None:

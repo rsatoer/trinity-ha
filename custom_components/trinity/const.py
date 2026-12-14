@@ -37,6 +37,8 @@ CONF_FRIGATE_MAAT = "frigate_maat"
 CONF_FRIGATE_HWACCEL = "frigate_hwaccel"
 # Trinity zette de camera in Frigate uit (camera op afroep die slaapt); weer aan als hij wakker wordt.
 CONF_FRIGATE_UIT = "frigate_uit"
+# Optie per tablet: de camera in Frigate neemt met geluid op (de tablet heeft geluid in de stream).
+CONF_FRIGATE_GELUID = "frigate_geluid"
 # Het adres van Frigate kan veranderd zijn: de Frigate-schakelaars kijken opnieuw of ze beschikbaar zijn.
 SIGNAAL_FRIGATE = f"{DOMAIN}_frigate"
 
