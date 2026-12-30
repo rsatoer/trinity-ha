@@ -1,6 +1,13 @@
 # Trinity voor Home Assistant
 
-De Home Assistant-integratie voor de **Trinity**-app: wandtablets met Trinity worden een apparaat in Home Assistant, met entities en acties.
+De Home Assistant-integratie voor de **Trinity**-app: wandtablets (en oude telefoons) met Trinity worden een apparaat in Home Assistant, met entities en acties. De integratie zet de camera van de tablet ook zelf in Frigate, haalt nieuwe versies van de app op en laat Trinity praten vanuit een automation.
+
+| | |
+| --- | --- |
+| ![Trinity › Geavanceerd › Home Assistant](docs/afbeeldingen/instellingen-home-assistant.png) | ![Trinity › Specifiek › Security camera](docs/afbeeldingen/instellingen-security-camera.png) |
+| De koppeling in de app (Geavanceerd › Home Assistant) | De camera in de app (Specifiek › Security camera) |
+
+*Nagetekende schermen uit het handboek van de app; de oranje nummers verwijzen naar de uitleg daar.*
 
 ## Hoe het werkt
 
@@ -8,7 +15,7 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 
 1. Je voegt de integratie één keer toe.
 2. Een tablet met Trinity die bij deze Home Assistant is ingelogd, meldt zich vanzelf en verschijnt bij **Ontdekt**.
-3. Je bevestigt met de zescijferige code die op de tablet staat. Die zie je in Trinity › Instellingen › Geavanceerd › Integratie, of in de melding van Trinity.
+3. Je bevestigt met de zescijferige code die op de tablet staat. Die zie je in Trinity › Instellingen › Geavanceerd › Home Assistant, of in de melding van Trinity.
 
 ## Installeren
 
@@ -23,9 +30,10 @@ De tablet heeft al een ingelogde verbinding met Home Assistant (voor de beweging
 | --- | --- | --- |
 | Scherm | switch | Scherm aan (Trinity in beeld) of uit. Voor uit is apparaatbeheer op de tablet nodig. |
 | Wekken bij beweging | switch (configuratie) | Uit: bewegingssensoren en de camera zetten het scherm niet meer aan. Camerabeweging blijft gemeld. |
-| Camera | camera | Momentopname van de camera van de tablet; live beeld als op de tablet Geavanceerd › Camerastream aan staat. Alleen als de camera op de tablet aan staat. |
+| Camera | camera | Momentopname van de camera van de tablet; live beeld als op de tablet Specifiek › Security camera › Stream aan staat. Alleen als de camera op de tablet aan staat. |
 | Foute code | image | De foto die de tablet maakte bij de laatste foute alarmcode (zie Alarm). Na een herstart van HA de laatste uit Media. Alleen bij een wandpaneel: alleen dat heeft een alarmscherm. |
 | Uitgeschakeld | image | De foto bij het laatste uitschakelen op het alarmscherm, met in `naam` wie het deed (zie Alarm). Alleen bij een wandpaneel. |
+| Frigate | switch (configuratie) | Aan: de camera van de tablet staat in Frigate (via go2rtc, met detectie en opnemen). Uit: de integratie haalt hem eruit. Attributen: `camera`, `detectiemaat`, `streammaat`, `geluid` en bij een probleem `fout`. Je zet hem ook aan of uit in de app (Security camera › Frigate). |
 | Helderheid | number | De helderheid die de tablet nu gebruikt. Instellen zet de tablet op een vaste helderheid. |
 | Pagina | select | De pagina die in beeld is; kies een andere om te wisselen. |
 | Rol | sensor | Wandpaneel, achtergrond of smartspeaker |
@@ -59,7 +67,7 @@ data:
 
 Een momentopname vraagt de integratie aan de tablet; die zet de camera daarvoor zo nodig even aan. Een foto van minder dan vijf seconden oud gaat opnieuw mee, zodat een dashboard de camera niet steeds aanzet.
 
-Live beeld komt van de stream van de tablet. Zet die aan in Trinity › Instellingen › Geavanceerd › Camerastream. Daar staat ook het adres met wachtwoord, en een voorbeeld voor Frigate. Zet poort 8554 nooit open naar internet.
+Live beeld komt van de stream van de tablet. Zet die aan in Trinity › Instellingen › Specifiek › Security camera. Daar staat ook het adres met wachtwoord, en een groot live beeld om de camera te richten. In Frigate zet je hem met de schakelaar **Frigate** (in HA of in de app); een voorbeeld-config is niet meer nodig. Zet poort 8554 nooit open naar internet.
 
 ### Camera herstarten
 
@@ -67,7 +75,7 @@ Android geeft de camera alleen aan een app die net in beeld was. Na een update, 
 
 ### Camera op afroep
 
-Kies in Trinity bij Instellingen › Camera › Wanneer kijken voor **Op afroep**. De camera en de stream slapen dan tot:
+Kies in Trinity bij Specifiek › Security camera › Wanneer kijken voor **Op afroep**. De camera en de stream slapen dan tot:
 
 - een van de gekozen sensoren in HA aan gaat (PIR, radar, deurcontact). Trinity volgt ze zelf; een automatisering is niet nodig. Kies je er een alarmpaneel bij, dan tellen de sensoren alleen als het alarm in een van de gekozen standen staat (de inloopvertraging en een alarm dat afgaat tellen altijd);
 - je in HA live beeld opent (vijf minuten);
@@ -83,11 +91,11 @@ Na de laatste melding blijft de camera nog de nalooptijd wakker. Van de melding 
 
 Frigate decodeert een Trinity-camera zonder hardwareversnelling (`hwaccel_args: []`). De stream is klein, en met de VAAPI-decoder liep ffmpeg met deze streams om de paar minuten vast. Een camera die Trinity eerder toevoegde, krijgt dat één keer alsnog; het geldt na de volgende herstart van Frigate.
 
-**Geluid.** Staat in Trinity › Instellingen › Geavanceerd › Camerastream "Geluid in de stream" aan, dan heeft de stream een tweede spoor met het geluid van de microfoon (AAC, 16 kHz mono). Trinity zet de camera in Frigate dan op opnemen met geluid (`output_args.record: preset-record-generic-audio-copy`), en weer terug als je het uitzet. Dat geldt na de volgende herstart van Frigate. De schakelaar Frigate laat in `geluid` zien hoe het nu staat.
+**Geluid.** Staat in Trinity › Specifiek › Security camera "Geluid in de stream" aan, dan heeft de stream een tweede spoor met het geluid van de microfoon (AAC, 16 kHz mono). Trinity zet de camera in Frigate dan op opnemen met geluid (`output_args.record: preset-record-generic-audio-copy`), en weer terug als je het uitzet. Dat geldt na de volgende herstart van Frigate. De schakelaar Frigate laat in `geluid` zien hoe het nu staat.
 
 ## Alarm
 
-Staat in Trinity bij Geavanceerd › Koppelingen een alarmpaneel ingesteld (bijvoorbeeld Alarmo), dan toont het wandpaneel zolang het alarm aan staat alleen een toetsenblok. De code gaat naar Home Assistant; het alarmpaneel controleert hem, de tablet kent hem niet. Zet in Alarmo daarom een code verplicht bij uitschakelen.
+Staat in Trinity bij Specifiek › Alarm een alarmpaneel ingesteld (bijvoorbeeld Alarmo), dan toont het wandpaneel zolang het alarm aan staat alleen een toetsenblok. De code gaat naar Home Assistant; het alarmpaneel controleert hem, de tablet kent hem niet. Zet in Alarmo daarom een code verplicht bij uitschakelen.
 
 Bij een foute code stuurt de tablet een gebeurtenis naar deze integratie en, met de cameramodule aan, een foto. De integratie wacht tot acht seconden op die foto, zet hem in de entity **Foute code** en stuurt dan het event `trinity_foute_code`:
 
@@ -120,7 +128,7 @@ actions:
 
 ### Opnames in Media
 
-In Trinity (Geavanceerd › Koppelingen › Alarm) kies je wat de tablet vastlegt bij een foute code: een foto, beeld, beeld en geluid, of alleen geluid. Er gaat altijd een foto mee. Een clip duurt standaard tien seconden en begint, als de camera al aan staat, een paar seconden vóór de foute code. Beeld kan alleen met de camerastream aan (Geavanceerd › Camerastream).
+In Trinity (Specifiek › Alarm) kies je wat de tablet vastlegt bij een foute code: een foto, beeld, beeld en geluid, of alleen geluid. Er gaat altijd een foto mee. Een clip duurt standaard tien seconden en begint, als de camera al aan staat, een paar seconden vóór de foute code. Beeld kan alleen met de stream aan (Specifiek › Security camera).
 
 Alles komt in de mediamap van HA, per tablet: HA › Media › My media › trinity › (tablet). De bestanden heten naar de tijd, bijvoorbeeld `2026-12-13_15-31-05_foute-code.mp4`. In de opties van Trinity (Instellingen › Apparaten en diensten › Trinity › Configureren) staat hoe lang ze bewaard blijven: standaard 30 dagen, 0 is altijd.
 
@@ -139,7 +147,7 @@ Wordt het alarm op het alarmscherm uitgeschakeld, dan stuurt de tablet het event
 
 ## Assistent: Trinity laten praten
 
-Met `trinity.zeg` en `trinity.vraag` laat een automation de tablet praten, met de visual erbij. Het antwoord klinkt waar Trinity het ook anders laat klinken (op de tablet of een speaker, zie hieronder). Loopt er al een gesprek, dan slaat de tablet de opdracht over.
+Met `trinity.zeg` en `trinity.vraag` laat een automation de tablet praten, met de visual erbij. Wil je begroetingen per persoon en per moment zonder zelf automations te schrijven, kijk dan naar [trinity-begroeting](https://github.com/rsatoer/trinity-begroeting). Het antwoord klinkt waar Trinity het ook anders laat klinken (op de tablet of een speaker, zie hieronder). Loopt er al een gesprek, dan slaat de tablet de opdracht over.
 
 - `trinity.zeg`: een vaste tekst, uitgesproken met de stem van de assistent. Geen AI.
 - `trinity.vraag`: de tekst gaat als vraag naar Trinity. Daarna luistert de tablet even (`luisteren`, standaard aan), zodat je zonder wekwoord kunt reageren; dat is hetzelfde gesprek. Reageert de assistent niet (een storing, of geen antwoord binnen tien seconden), dan spreekt de tablet `reserve_tekst` uit, met de visual van het alternatief. Zonder `reserve_tekst` zegt hij dan niets.
@@ -175,7 +183,7 @@ actions:
 
 ## Assistent: antwoord op een speaker
 
-In Trinity (Instellingen › Assistent › Antwoord afspelen op) kies je waar het antwoord klinkt: op de tablet, op een vaste speaker, of op de speaker in dezelfde ruimte als de tablet. De vraag gaat altijd via de microfoon van de tablet; een speaker kan geen microfoon zijn.
+In Trinity (Specifiek › Assistent › Antwoord afspelen op) kies je waar het antwoord klinkt: op de tablet, op een vaste speaker, of op de speaker in dezelfde ruimte als de tablet. De vraag gaat altijd via de microfoon van de tablet; een speaker kan geen microfoon zijn.
 
 - De ruimte is die van het apparaat van de tablet in HA. Een speaker (`media_player`) telt mee als hij zelf, of anders zijn apparaat, in dezelfde ruimte staat. Google Cast gaat voor.
 - Trinity speelt het gesproken antwoord van de assistent af op de speaker (`media_player.play_media`). Je hoort dus dezelfde stem als op de tablet.
